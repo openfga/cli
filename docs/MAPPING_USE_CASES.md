@@ -228,12 +228,13 @@ Take a fresh snapshot first, then:
 
 ```bash
 fga mapping evaluate mapping.yaml --input snapshot.jsonl \
-  --aggregate --writes-only --format json > tuples.json
-
+  --aggregate --writes-only --format json > tuples.json &&
 jq -r '.[] | [.user, .relation, .object] | @tsv' tuples.json | sort -u > expected.txt
 ```
 
-The first command is the same as backfill step 3. The second turns each tuple into one tab-separated line, `user relation object`, so it's easy to compare.
+The first command is the same as backfill step 3. The second turns each tuple into one tab-separated line, `user relation object`, so it's easy to compare. The `&&` runs it only if the first one succeeds.
+
+If `evaluate` prints an error, fix it before you go on. With no expected tuples, every tuple in the store would look stale.
 
 ### 2. Read the store
 
@@ -253,6 +254,8 @@ fga tuple read --max-pages 0 --output-format simple-json \
 
 Don't skip the `IN(...)` list. Your app may write tuples of its own that the mapping knows nothing about. Those would all look stale, so the list keeps only the kinds of tuple the mapping writes.
 
+This only works if the mapping is the only thing that writes those kinds. If your app also writes `member` tuples on organizations some other way, the drift check lists them as stale and step 5 would delete them.
+
 Each entry is a relation followed by an object type, one per tuple in your mapping:
 
 | Entry | Comes from the rule |
@@ -261,7 +264,7 @@ Each entry is a relation followed by an object type, one per tuple in your mappi
 | `admin organization` | user is an organization admin |
 | `organization document` | document belongs to an organization |
 
-When you add a rule to the mapping, add its entry here too.
+When you add a rule to the mapping, add its entry here too. When you remove a rule, or change the relation or type it writes, keep the old entry until the drift check has cleaned up the old tuples. If you drop it, those tuples are filtered out and never show up as stale.
 
 ### 3. Compare
 
@@ -291,17 +294,19 @@ user:dave	member	organization:acme
 
 ### 4. Confirm
 
-Your snapshot and your store were read at slightly different times, and your live sync may still be delivering events from that gap. Wait a little longer than your sync usually takes to deliver an event, then run steps 1 to 3 again. Lines that disappear were just delay. Only lines that show up both times are real drift.
+Your snapshot and your store were read at slightly different times, and your live sync may still be delivering events from that gap. Wait a little longer than your sync usually takes to deliver an event, then run steps 1 to 3 again. Lines that disappear were just delay. Lines that show up both times are almost certainly real drift.
 
 ### 5. Repair
 
-**Missing tuples:** write the expected tuples again. Tuples that already exist are skipped, so only the missing ones get added.
+**Missing tuples:** turn `missing.txt` into JSON and write it. Write only these lines, not all of `tuples.json`: if someone lost access after you took the snapshot, writing the whole file would give it back.
 
 ```bash
-fga tuple write --file tuples.json --hide-imported-tuples
+jq -R -n '[inputs | split("\t") | {user: .[0], relation: .[1], object: .[2]}]' missing.txt > missing.json
+
+fga tuple write --file missing.json --hide-imported-tuples
 ```
 
-**Stale tuples:** read `stale.txt` carefully first. Deleting a tuple takes access away from someone. When you're sure, turn the file into JSON and delete:
+**Stale tuples:** read `stale.txt` carefully first. Deleting a tuple takes access away from someone. When you're sure, turn the file into JSON the same way and delete:
 
 ```bash
 jq -R -n '[inputs | split("\t") | {user: .[0], relation: .[1], object: .[2]}]' stale.txt > stale.json
@@ -435,7 +440,7 @@ diff <(fga mapping evaluate mapping.yaml --input snapshot.jsonl --aggregate) \
 > {"op":"write","user":"user:anne","relation":"owner","object":"organization:acme"}
 ```
 
-Each `<` line is a tuple only the old mapping produces, and each `>` line is one only the new mapping produces. Once the new mapping is live, a [drift check](#drift-check) with it adds the new tuples and lists the old ones as stale, so existing data catches up too.
+Each `<` line is a tuple only the old mapping produces, and each `>` line is one only the new mapping produces. Once the new mapping is live, a [drift check](#drift-check) with it adds the new tuples and lists the old ones as stale, so existing data catches up too. Keep the old entry in the `IN(...)` list until then (see [step 2](#2-read-the-store)), or the old tuples won't show up.
 
 ### Preview what sync would do to a store
 
@@ -445,7 +450,7 @@ This one reads your store. `events.jsonl` is a file of events in the same format
 fga mapping sync mapping.yaml --input events.jsonl --dry-run > planned.jsonl
 ```
 
-It prints the writes and deletes sync would make, without making them. It's most useful for rules with `tuple_filters`, where the deletes depend on what's already stored. Don't use it as a drift check: it lists writes even for tuples that already exist.
+It prints the writes and deletes sync would make, without making them. It's most useful for rules with `tuple_filters`, where the deletes depend on what's already stored. Each event is previewed against the store as it is now, not as earlier events in the file would leave it, so with `tuple_filters` the planned deletes can differ from a real run. Don't use it as a drift check: it lists writes even for tuples that already exist.
 
 ## Quick reference
 
