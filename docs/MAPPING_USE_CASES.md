@@ -134,15 +134,9 @@ Use a backfill when tuples should exist but no event ever created them:
 - You're filling a new store, for example a staging copy or a store for a new model.
 - Your live sync was down for longer than your event source keeps history.
 
-### 1. Note the time
+### 1. Start your live sync
 
-```bash
-date -u +%Y-%m-%dT%H:%M:%SZ | tee started-at.txt
-```
-
-Your data keeps changing while you export it. Some event sources can *replay*: send you again every event since a given time. Kafka (by offset or timestamp), a database change log, and webhook providers that keep history can all do this.
-
-If yours can, pause your live sync now (if it's running) and replay from this time in step 6, so nothing that changes during the backfill gets lost. If it can't, leave the sync running and run a [drift check](#drift-check) after the backfill to catch those changes.
+If your live sync isn't running yet, start it now, before you take the snapshot. Your data keeps changing while you backfill, and with the sync running those changes reach the store instead of getting lost.
 
 ### 2. Take the snapshot
 
@@ -199,9 +193,9 @@ fga query check user:bob viewer document:roadmap
 {"allowed":true,"resolution":""}
 ```
 
-### 6. Start your live sync
+### 6. Run a drift check
 
-Start or resume your live sync. If it can replay, replay from the time in `started-at.txt`.
+If something was removed from your data after you took the snapshot, the live sync deleted its tuple, but step 4 wrote it back from the snapshot. Run a [drift check](#drift-check) to find those tuples and remove them.
 
 ### Notes
 
