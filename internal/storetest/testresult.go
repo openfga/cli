@@ -80,42 +80,49 @@ func (result TestResult) IsPassing() bool {
 	return true
 }
 
+// FriendlyFailuresDisplay - describes the failing parts of a Test, or returns an empty string if it is passing.
 func (result TestResult) FriendlyFailuresDisplay() string {
-	totalCheckCount := len(result.CheckResults)
-	failedCheckCount := 0
-	totalListObjectsCount := len(result.ListObjectsResults)
-	failedListObjectsCount := 0
-	totalListUsersCount := len(result.ListUsersResults)
-	failedListUsersCount := 0
-	checkResultsOutput := ""
-	listObjectsResultsOutput := ""
-	listUsersResultsOutput := ""
-
-	if totalCheckCount > 0 {
-		failedCheckCount, checkResultsOutput = buildCheckTestResults(
-			result, failedCheckCount, checkResultsOutput)
+	summary, details := result.failureReport()
+	if summary == "" {
+		return ""
 	}
 
-	if totalListObjectsCount > 0 {
-		failedListObjectsCount, listObjectsResultsOutput = buildListObjectsTestResults(
-			result, failedListObjectsCount, listObjectsResultsOutput)
+	return fmt.Sprintf("(FAILING) %s: %s\n%s", result.Name, summary, details)
+}
+
+// failureReport - returns how many assertions of each kind are passing, e.g.
+// "Checks (2/3 passing) | ListObjects (1/1 passing)", and a line describing each failing
+// assertion. Both are empty if the Test is passing.
+func (result TestResult) failureReport() (string, string) {
+	failedCheckCount, checkResultsOutput := buildCheckTestResults(result, 0, "")
+	failedListObjectsCount, listObjectsResultsOutput := buildListObjectsTestResults(result, 0, "")
+	failedListUsersCount, listUsersResultsOutput := buildListUsersTestResults(result, 0, "")
+
+	if failedCheckCount+failedListObjectsCount+failedListUsersCount == 0 {
+		return "", ""
 	}
 
-	if totalListUsersCount > 0 {
-		failedListUsersCount, listUsersResultsOutput = buildListUsersTestResults(
-			result, failedListUsersCount, listUsersResultsOutput)
+	counts := []string{}
+
+	if totalCheckCount := len(result.CheckResults); totalCheckCount > 0 {
+		counts = append(counts, fmt.Sprintf("Checks (%d/%d passing)",
+			totalCheckCount-failedCheckCount, totalCheckCount))
 	}
 
-	if failedCheckCount+failedListObjectsCount+failedListUsersCount != 0 {
-		return buildTestResultOutput(
-			result,
-			totalCheckCount, failedCheckCount,
-			totalListObjectsCount, failedListObjectsCount,
-			totalListUsersCount, failedListUsersCount,
-			checkResultsOutput, listObjectsResultsOutput, listUsersResultsOutput)
+	if totalListObjectsCount := len(result.ListObjectsResults); totalListObjectsCount > 0 {
+		counts = append(counts, fmt.Sprintf("ListObjects (%d/%d passing)",
+			totalListObjectsCount-failedListObjectsCount, totalListObjectsCount))
 	}
 
-	return ""
+	if totalListUsersCount := len(result.ListUsersResults); totalListUsersCount > 0 {
+		counts = append(counts, fmt.Sprintf("ListUsers (%d/%d passing)",
+			totalListUsersCount-failedListUsersCount, totalListUsersCount))
+	}
+
+	// Every failing assertion is described on its own line, prefixed with a newline; drop the first one.
+	details := strings.TrimPrefix(checkResultsOutput+listObjectsResultsOutput+listUsersResultsOutput, "\n")
+
+	return strings.Join(counts, " | "), details
 }
 
 func buildCheckTestResults(
@@ -233,51 +240,6 @@ func buildListUsersTestResults(
 	listUsersResultsOutput += listUsersResultsOutputSb196.String()
 
 	return failedListUsersCount, listUsersResultsOutput
-}
-
-func buildTestResultOutput(result TestResult, totalCheckCount int, failedCheckCount int, //nolint:cyclop
-	totalListObjectsCount int, failedListObjectsCount int,
-	totalListUsersCount int, failedListUsersCount int,
-	checkResultsOutput string, listObjectsResultsOutput string, listUsersOutput string,
-) string {
-	testStatus := "FAILING"
-	output := fmt.Sprintf("(%s) %s: ", testStatus, result.Name)
-
-	if totalCheckCount > 0 {
-		output += fmt.Sprintf("Checks (%d/%d passing)", totalCheckCount-failedCheckCount, totalCheckCount)
-	}
-
-	if totalCheckCount > 0 && totalListObjectsCount > 0 {
-		output += " | "
-	}
-
-	if totalListObjectsCount > 0 {
-		output += fmt.Sprintf("ListObjects (%d/%d passing)",
-			totalListObjectsCount-failedListObjectsCount, totalListObjectsCount)
-	}
-
-	if totalListObjectsCount > 0 && totalListUsersCount > 0 {
-		output += " | "
-	}
-
-	if totalListUsersCount > 0 {
-		output += fmt.Sprintf("ListUsers (%d/%d passing)",
-			totalListUsersCount-failedListUsersCount, totalListUsersCount)
-	}
-
-	if failedCheckCount > 0 {
-		output = fmt.Sprintf("%s%s", output, checkResultsOutput)
-	}
-
-	if failedListObjectsCount > 0 {
-		output = fmt.Sprintf("%s%s", output, listObjectsResultsOutput)
-	}
-
-	if failedListUsersCount > 0 {
-		output = fmt.Sprintf("%s%s", output, listUsersOutput)
-	}
-
-	return output
 }
 
 type TestResults struct {
