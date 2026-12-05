@@ -457,7 +457,7 @@ fga store **delete**
 | [Write Authorization Model ](#write-authorization-model)                    | `write`     | `--store-id`, `--file`     | `fga model write --store-id=01H0H015178Y2V4CX10C2KGHF4 --file model.fga`                    |
 | [Read a Single Authorization Model](#read-a-single-authorization-model)     | `get`       | `--store-id`, `--model-id` | `fga model get --store-id=01H0H015178Y2V4CX10C2KGHF4 --model-id=01GXSA8YR785C4FYS3C0RTG7B1` |
 | [Validate an Authorization Model](#validate-an-authorization-model)         | `validate`  | `--file`, `--format`, `--weighted-graph` | `fga model validate --file model.fga`                                                       |
-| [Run Tests on an Authorization Model](#run-tests-on-an-authorization-model) | `test`      | `--tests`, `--verbose`, `--max-types-per-authorization-model` | `fga model test --tests "**/*.fga.yaml"`                                      |
+| [Run Tests on an Authorization Model](#run-tests-on-an-authorization-model) | `test`      | `--tests`, `--verbose`, `--junit-report`, `--max-types-per-authorization-model` | `fga model test --tests "**/*.fga.yaml"`                                      |
 | [Transform an Authorization Model](#transform-an-authorization-model)       | `transform` | `--file`, `--input-format` | `fga model transform --file model.json`                                                     |
 
 
@@ -630,6 +630,7 @@ fga model **test**
 
 * `--tests`: Name of the tests file, or a glob pattern to multiple files (for example `"tests/*.fga.yaml"`,  or `"**/*.fga.yaml"`). Each file must be in yaml format.  See [Store File Format](docs/STORE_FILE.md) for detailed documentation.
 * `--verbose`: Outputs the results in JSON
+* `--junit-report`: Writes a [JUnit XML](#junit-report) report of the test results to the given file, in addition to the regular output (optional). Useful for publishing the test results in CI.
 * `--max-types-per-authorization-model`: Max allowed number of type definitions per authorization model (default: 100). Increase this when testing models with more than 100 type definitions.
 * `--allow-external-files`: Allow `model_file`, `tuple_file` and `tuple_files` references in the test file to resolve outside the test file's directory (optional, default=false). Only enable this for test files you trust.
 
@@ -745,6 +746,24 @@ For more examples of `.fga.yaml` files, check our [Store File Format documentati
 Tests 1/2 passing
 Checks 3/4 passing
 ListObjects 3/3 passing
+```
+
+###### JUnit Report
+
+`fga model test --tests "tests/*.fga.yaml" --junit-report results.xml`
+
+The report has a test suite for each test file, and a test case for each test in it. A test that has failing assertions is reported as a failure, or as an error if any of its assertions could not be run (for example, because a relation is not defined in the model). The report is written after all the tests have run, whether they pass or not.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="2" failures="1" errors="0" time="0.004">
+  <testsuite name="tests/folders.fga.yaml" tests="2" failures="1" errors="0" time="0.004">
+    <testcase name="test-1" time="0.003">
+      <failure message="Checks (2/3 passing) | ListObjects (2/2 passing)">ⅹ Check(user=user:anne,relation=can_share,object=folder:1): expected=false, got=true</failure>
+    </testcase>
+    <testcase name="test-2" time="0.001"></testcase>
+  </testsuite>
+</testsuites>
 ```
 
 ##### Transform an Authorization Model
