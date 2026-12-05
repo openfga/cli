@@ -40,6 +40,10 @@ var errAllTestFilesNonRegular = errors.New("tests pattern matched only non-regul
 // errNoTestFilesMatched is returned when a tests glob pattern matches no files at all.
 var errNoTestFilesMatched = errors.New("no test files matched pattern")
 
+// errJUnitReportIsTestFile is returned when --junit-report points to one of the test files,
+// which writing the report would overwrite.
+var errJUnitReportIsTestFile = errors.New("--junit-report must not point to a test file")
+
 // modelTestCmd represents the test command.
 var modelTestCmd = &cobra.Command{
 	Use:     "test",
@@ -90,6 +94,12 @@ var modelTestCmd = &cobra.Command{
 		fileNames, err := resolveTestFiles(testsFileName)
 		if err != nil {
 			return err
+		}
+
+		if junitReportFileName != "" {
+			if err = checkJUnitReportFile(junitReportFileName, fileNames); err != nil {
+				return err
+			}
 		}
 
 		multipleFiles := len(fileNames) > 1
@@ -234,6 +244,26 @@ func resolveTestFiles(testsPattern string) ([]string, error) {
 	}
 
 	return regularFileNames, nil
+}
+
+// checkJUnitReportFile returns an error if reportFileName refers to one of the test files,
+// directly or through a symlink or hard link, so that writing the report cannot overwrite it.
+func checkJUnitReportFile(reportFileName string, testFileNames []string) error {
+	reportInfo, err := os.Stat(reportFileName)
+	if err != nil {
+		// A report file that does not exist yet cannot be a test file. Any other problem
+		// with it is reported when the report is written.
+		return nil
+	}
+
+	for _, testFileName := range testFileNames {
+		testInfo, statErr := os.Stat(testFileName)
+		if statErr == nil && os.SameFile(reportInfo, testInfo) {
+			return fmt.Errorf("%w: %s", errJUnitReportIsTestFile, testFileName)
+		}
+	}
+
+	return nil
 }
 
 // writeJUnitReport writes the results of the tests in each test file to fileName as a JUnit XML report.

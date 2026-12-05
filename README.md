@@ -752,16 +752,16 @@ ListObjects 3/3 passing
 
 `fga model test --tests "tests/*.fga.yaml" --junit-report results.xml`
 
-The report has a test suite for each test file, and a test case for each test in it. A test that has failing assertions is reported as a failure, or as an error if any of its assertions could not be run (for example, because a relation is not defined in the model). The report is written after all the tests have run, whether they pass or not.
+The report has a test suite for each test file, and a test case for each test in it, with the test file as its `classname`. A test that has failing assertions is reported as a failure, or as an error if any of its assertions could not be run (for example, because a relation is not defined in the model). The report is written after all the tests have run, whether they pass or not.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <testsuites tests="2" failures="1" errors="0" time="0.004">
   <testsuite name="tests/folders.fga.yaml" tests="2" failures="1" errors="0" time="0.004">
-    <testcase name="test-1" time="0.003">
+    <testcase name="test-1" classname="tests/folders.fga.yaml" time="0.003">
       <failure message="Checks (2/3 passing) | ListObjects (2/2 passing)">ⅹ Check(user=user:anne,relation=can_share,object=folder:1): expected=false, got=true</failure>
     </testcase>
-    <testcase name="test-2" time="0.001"></testcase>
+    <testcase name="test-2" classname="tests/folders.fga.yaml" time="0.001"></testcase>
   </testsuite>
 </testsuites>
 ```

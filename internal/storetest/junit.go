@@ -48,10 +48,11 @@ type junitTestSuite struct {
 }
 
 type junitTestCase struct {
-	Name    string        `xml:"name,attr"`
-	Time    string        `xml:"time,attr"`
-	Failure *junitFailure `xml:"failure,omitempty"`
-	Error   *junitFailure `xml:"error,omitempty"`
+	Name      string        `xml:"name,attr"`
+	Classname string        `xml:"classname,attr"`
+	Time      string        `xml:"time,attr"`
+	Failure   *junitFailure `xml:"failure,omitempty"`
+	Error     *junitFailure `xml:"error,omitempty"`
 }
 
 // junitFailure describes why a test case failed or errored.
@@ -76,7 +77,7 @@ func WriteJUnitReport(writer io.Writer, files []TestFileResults) error {
 		var suiteDuration time.Duration
 
 		for index, result := range file.Results.Results {
-			testCase := buildJUnitTestCase(index, result)
+			testCase := buildJUnitTestCase(file.File, index, result)
 
 			switch {
 			case testCase.Error != nil:
@@ -113,11 +114,16 @@ func WriteJUnitReport(writer io.Writer, files []TestFileResults) error {
 	return nil
 }
 
-// buildJUnitTestCase converts the result of the test at the given index of its file to a JUnit test case.
-func buildJUnitTestCase(index int, result TestResult) junitTestCase {
+// buildJUnitTestCase converts the result of the test at the given index of a test file to a JUnit
+// test case.
+//
+// The test file is used as the test case's classname, since CI systems such as GitLab identify
+// test cases by their classname and name, and tests in different files can have the same name.
+func buildJUnitTestCase(file string, index int, result TestResult) junitTestCase {
 	testCase := junitTestCase{
-		Name: result.Name,
-		Time: formatJUnitDuration(result.Duration),
+		Name:      result.Name,
+		Classname: file,
+		Time:      formatJUnitDuration(result.Duration),
 	}
 
 	// Test names are optional in test files, but JUnit consumers expect every test case to have one.
