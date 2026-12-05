@@ -136,16 +136,13 @@ A few things to know:
 
 ## Backfill
 
-Use a backfill for the first load, when the store has none of this mapping's tuples yet:
-
-- You're filling a new store, for example a staging copy or a store for a new model.
-- You're starting a live sync for the first time, and your app already has data.
+A backfill is the first load. No syncing has happened yet, so your mapping hasn't written any tuples, and you want the store to start from the data you already have. The store may already hold tuples your mapping doesn't manage, and a backfill leaves those alone.
 
 Once the mapping manages tuples in the store, use a [drift check](#drift-check) instead. A backfill only adds tuples, and a drift check also removes the ones that should be gone.
 
 ### 1. Start your live sync
 
-If your live sync isn't running yet, start it now, before you take the snapshot. Your data keeps changing while you backfill, and with the sync running those changes reach the store instead of getting lost.
+This guide assumes your live sync is change-based: every change to your data (a user joins, a role changes, a user leaves) reaches `fga mapping sync` as an event. Start it before you take the snapshot. Your data keeps changing while you backfill, and with the sync running those changes reach the store instead of getting lost.
 
 ### 2. Take the snapshot
 
@@ -153,7 +150,7 @@ Export your data to `snapshot.jsonl` as described in [Take a snapshot](#take-a-s
 
 ### 3. Turn the snapshot into tuples
 
-Run the snapshot through the mapping to get the list of tuples to write. Then count them, so you can check the number before anything touches the store. This step runs on your machine and doesn't read from or write to the store.
+Run the snapshot through the mapping to get the list of tuples to write. Then count them and check that the number is exact, before anything touches the store. First work out how many tuples your data should produce: for the example, one `member` tuple per membership, one `admin` tuple per admin and one `organization` tuple per document. Count unique tuples, because `--aggregate` removes duplicates. This step runs on your machine and doesn't read from or write to the store.
 
 ```bash
 fga mapping evaluate mapping.yaml --input snapshot.jsonl \
@@ -162,7 +159,7 @@ fga mapping evaluate mapping.yaml --input snapshot.jsonl \
 jq length tuples.json
 ```
 
-`jq length` prints the number of tuples: 4 here (two memberships, one admin, one document). If it's far from what you expect, check the snapshot before you go on.
+`jq length` prints the number of tuples: 4 here (two memberships, one admin, one document). It should match your number exactly. If it doesn't, find out why before you go on: a lower count means some records matched no rule, and a higher one means a rule matches more than you meant.
 
 The flags:
 
@@ -217,7 +214,7 @@ If something was removed from your data after you took the snapshot, the live sy
 
 Drift is when your store no longer matches your data. A drift check finds the differences, and its last step reconciles them. Drift happens when:
 
-- your live sync was stopped, or failed on some events;
+- your live sync was stopped, failed on some events, or was down for longer than your event source keeps history;
 - something changed without sending an event, like a bulk update straight in the database;
 - someone edited the store by hand;
 - you changed the mapping, and older tuples still follow the old rules.
