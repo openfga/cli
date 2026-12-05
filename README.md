@@ -1245,6 +1245,8 @@ fga query **list-users** --object <object> --relation <relation> --user-filter <
 
 Tooling for authoring, validating, testing, evaluating, and applying JSON→tuple mapping files. Most commands run offline; `sync` requires store credentials.
 
+For a step-by-step guide to backfilling existing data, checking a store for drift, and testing mapping files, see [Mapping files: backfill, drift checks and testing](docs/MAPPING_USE_CASES.md).
+
 - `mapping`
 
 | Description                                       | command    | parameters                                        | example                                                     |
