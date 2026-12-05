@@ -17,6 +17,7 @@ limitations under the License.
 package model
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -39,12 +40,16 @@ var errAllTestFilesNonRegular = errors.New("tests pattern matched only non-regul
 // errNoTestFilesMatched is returned when a tests glob pattern matches no files at all.
 var errNoTestFilesMatched = errors.New("no test files matched pattern")
 
+// errJUnitReportIsTestFile is returned when --junit-report points to one of the test files,
+// which writing the report would overwrite.
+var errJUnitReportIsTestFile = errors.New("--junit-report must not point to a test file")
+
 // modelTestCmd represents the test command.
 var modelTestCmd = &cobra.Command{
 	Use:     "test",
 	Short:   "Test an Authorization Model",
 	Long:    "Run a set of tests against a particular Authorization Model.",
-	Example: `fga model test --tests model.fga.yaml`,
+	Example: "fga model test --tests model.fga.yaml\nfga model test --tests \"tests/*.fga.yaml\" --junit-report results.xml",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		// Read and validate all flags
 		testsFileName, err := cmd.Flags().GetString("tests")
@@ -67,6 +72,11 @@ var modelTestCmd = &cobra.Command{
 			return fmt.Errorf("failed to get allow-external-files flag: %w", err)
 		}
 
+		junitReportFileName, err := cmd.Flags().GetString("junit-report")
+		if err != nil {
+			return fmt.Errorf("failed to get junit-report flag: %w", err)
+		}
+
 		maxTypes, err := cmd.Flags().GetInt("max-types-per-authorization-model")
 		if err != nil {
 			return fmt.Errorf("failed to get max-types-per-authorization-model flag: %w", err)
@@ -86,6 +96,12 @@ var modelTestCmd = &cobra.Command{
 			return err
 		}
 
+		if junitReportFileName != "" {
+			if err = checkJUnitReportFile(junitReportFileName, fileNames); err != nil {
+				return err
+			}
+		}
+
 		multipleFiles := len(fileNames) > 1
 
 		clientConfig := cmdutils.GetClientConfig(cmd)
@@ -96,6 +112,7 @@ var modelTestCmd = &cobra.Command{
 		}
 
 		aggregateResults := storetest.TestResults{}
+		fileResults := make([]storetest.TestFileResults, 0, len(fileNames))
 		summaries := []string{}
 
 		for _, file := range fileNames {
@@ -116,6 +133,7 @@ var modelTestCmd = &cobra.Command{
 			}
 
 			aggregateResults.Results = append(aggregateResults.Results, test.Results...)
+			fileResults = append(fileResults, storetest.TestFileResults{File: file, Results: test})
 
 			if !suppressSummary && multipleFiles {
 				fullDisplay := test.FriendlyDisplay()
@@ -158,6 +176,12 @@ var modelTestCmd = &cobra.Command{
 			err = output.Display(aggregateResults.Results)
 			if err != nil {
 				return fmt.Errorf("error displaying test results due to %w", err)
+			}
+		}
+
+		if junitReportFileName != "" {
+			if err = writeJUnitReport(junitReportFileName, fileResults); err != nil {
+				return err
 			}
 		}
 
@@ -222,12 +246,48 @@ func resolveTestFiles(testsPattern string) ([]string, error) {
 	return regularFileNames, nil
 }
 
+// checkJUnitReportFile returns an error if reportFileName refers to one of the test files,
+// directly or through a symlink or hard link, so that writing the report cannot overwrite it.
+func checkJUnitReportFile(reportFileName string, testFileNames []string) error {
+	reportInfo, err := os.Stat(reportFileName)
+	if err != nil {
+		// A report file that does not exist yet cannot be a test file. Any other problem
+		// with it is reported when the report is written.
+		return nil
+	}
+
+	for _, testFileName := range testFileNames {
+		testInfo, statErr := os.Stat(testFileName)
+		if statErr == nil && os.SameFile(reportInfo, testInfo) {
+			return fmt.Errorf("%w: %s", errJUnitReportIsTestFile, testFileName)
+		}
+	}
+
+	return nil
+}
+
+// writeJUnitReport writes the results of the tests in each test file to fileName as a JUnit XML report.
+func writeJUnitReport(fileName string, results []storetest.TestFileResults) error {
+	var report bytes.Buffer
+
+	if err := storetest.WriteJUnitReport(&report, results); err != nil {
+		return fmt.Errorf("failed to generate JUnit report: %w", err)
+	}
+
+	if err := os.WriteFile(fileName, report.Bytes(), 0o644); err != nil { //nolint:gosec // reports are read by CI tools
+		return fmt.Errorf("failed to write JUnit report to %s: %w", fileName, err)
+	}
+
+	return nil
+}
+
 func init() {
 	modelTestCmd.Flags().String("store-id", "", "Store ID")
 	modelTestCmd.Flags().String("model-id", "", "Model ID")
 	modelTestCmd.Flags().String("tests", "", "Path or glob of YAML test files")
 	modelTestCmd.Flags().Bool("verbose", false, "Print verbose JSON output")
 	modelTestCmd.Flags().Bool("suppress-summary", false, "Suppress the plain text summary output")
+	modelTestCmd.Flags().String("junit-report", "", "Write a JUnit XML report of the test results to this file")
 	modelTestCmd.Flags().Int("max-types-per-authorization-model", 100, //nolint:mnd
 		"Max allowed number of type definitions per authorization model")
 	modelTestCmd.Flags().Bool("allow-external-files", false, "Allow model_file, tuple_file and tuple_files references in the test file to resolve to paths outside the test file's directory. Only enable this for test files you trust.") //nolint:lll
