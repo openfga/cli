@@ -34,3 +34,19 @@ tests:
     command: fga model test --tests tests/fixtures/many-types.fga.yaml --max-types-per-authorization-model 10
     exit-code: 0
     stderr: # Test Summary #
+  007 - it fails when the model is nested deeper than the default resolve-node-limit:
+    command: fga model test --tests tests/fixtures/nested-folders.fga.yaml
+    exit-code: 1
+    stderr: too many rewrite rules
+  008 - it succeeds when resolve-node-limit and resolve-node-breadth-limit are set:
+    command: fga model test --tests tests/fixtures/nested-folders.fga.yaml --resolve-node-limit 50 --resolve-node-breadth-limit 1
+    exit-code: 0
+    stderr: "# Test Summary #"
+  009 - it fails when resolve-node-limit is 0:
+    command: fga model test --tests tests/fixtures/nested-folders.fga.yaml --resolve-node-limit 0
+    exit-code: 1
+    stderr: resolve-node-limit must be greater than 0
+  010 - it fails when resolve-node-breadth-limit is 0:
+    command: fga model test --tests tests/fixtures/nested-folders.fga.yaml --resolve-node-breadth-limit 0
+    exit-code: 1
+    stderr: resolve-node-breadth-limit must be greater than 0

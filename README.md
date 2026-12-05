@@ -632,8 +632,12 @@ fga model **test**
 * `--verbose`: Outputs the results in JSON
 * `--max-types-per-authorization-model`: Max allowed number of type definitions per authorization model (default: 100). Increase this when testing models with more than 100 type definitions.
 * `--allow-external-files`: Allow `model_file`, `tuple_file` and `tuple_files` references in the test file to resolve outside the test file's directory (optional, default=false). Only enable this for test files you trust.
+* `--resolve-node-limit`: Max resolution depth of a query, i.e. how deeply nested an authorization model can be before a query errors out (default: 25). Set this to the `OPENFGA_RESOLVE_NODE_LIMIT` of your OpenFGA server when your model is nested more deeply than the default allows.
+* `--resolve-node-breadth-limit`: Max number of nodes on a given level of a query's resolution tree that can be evaluated concurrently (default: 10). Set this to the `OPENFGA_RESOLVE_NODE_BREADTH_LIMIT` of your OpenFGA server to test with the same configuration.
 
 If a model is provided, the test will run in a built-in OpenFGA instance (you do not need a separate server). Otherwise, the test will be run against the configured store of your OpenFGA instance. When running against a remote instance, the tuples will be sent as contextual tuples, and will have to abide by the OpenFGA server limits (20 contextual tuples per request).
+
+The `--max-types-per-authorization-model`, `--resolve-node-limit` and `--resolve-node-breadth-limit` parameters configure the built-in OpenFGA instance, so they only apply to tests that run locally.
 
 The tests file should be in yaml and have the following format:
 
