@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/openfga/go-sdk/client"
 
@@ -55,6 +56,8 @@ type TestResult struct {
 	CheckResults       []ModelTestCheckSingleResult       `json:"check_results"`
 	ListObjectsResults []ModelTestListObjectsSingleResult `json:"list_objects_results"`
 	ListUsersResults   []ModelTestListUsersSingleResult   `json:"list_users_results"`
+	// Duration is how long the test took to run. It is reported in test reports, not in the JSON output.
+	Duration time.Duration `json:"-"`
 }
 
 // IsPassing - indicates whether a Test has succeeded completely or has any failing parts.
@@ -78,6 +81,29 @@ func (result TestResult) IsPassing() bool {
 	}
 
 	return true
+}
+
+// hasErrors - indicates whether any assertion of a Test errored instead of returning a result.
+func (result TestResult) hasErrors() bool {
+	for _, test := range result.CheckResults {
+		if test.Error != nil {
+			return true
+		}
+	}
+
+	for _, test := range result.ListObjectsResults {
+		if test.Error != nil {
+			return true
+		}
+	}
+
+	for _, test := range result.ListUsersResults {
+		if test.Error != nil {
+			return true
+		}
+	}
+
+	return false
 }
 
 // FriendlyFailuresDisplay - describes the failing parts of a Test, or returns an empty string if it is passing.
