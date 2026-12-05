@@ -2,7 +2,7 @@
 
 A mapping file tells the FGA CLI how to turn JSON records into relationship tuples. Normally it runs on a stream of events: when a user joins an organization, your app emits an event and `fga mapping sync` writes the matching tuple.
 
-Events only cover what changes after you start listening. This guide covers the rest: loading the data that was already there (backfill), checking that the store still matches your data (drift check), and testing a mapping before it touches a store.
+Events only cover what changes after you start listening. This guide covers the rest: loading the data that was already there (backfill), checking that the store still matches your data and fixing it when it doesn't (drift check), and testing a mapping before it touches a store.
 
 If you haven't written a mapping file yet, run `fga mapping init` to get a starter file, and see the [Mapping section of the README](../README.md#mapping) for every command and flag.
 
@@ -105,7 +105,15 @@ Use the mapping file your live sync already uses. Don't write a second one for b
 
 A snapshot is an export of your current data, saved as [JSON Lines](https://jsonlines.org): one JSON object per line. Each line must look like an event your mapping already handles, so the mapping can't tell a snapshot record from a live event.
 
-How you produce it depends on where your data lives: a database query, an API export, a CSV dump. If your export is a JSON array, `jq` can reshape it in one line. Say `members.json` looks like this:
+For the example mapping, `snapshot.jsonl` needs one line per membership and one per document, with the fields the rules read:
+
+```json
+{"type": "membership", "user_id": "anne", "org_id": "acme", "role": "admin"}
+{"type": "membership", "user_id": "bob", "org_id": "acme", "role": "member"}
+{"type": "document", "doc_id": "roadmap", "org_id": "acme"}
+```
+
+How you get there depends on where your data lives: a database query, an API export, a CSV dump. Any tool works as long as the result has this shape. If your export is a JSON array, `jq` can reshape it in one line. Say `members.json` looks like this:
 
 ```json
 [
@@ -114,7 +122,7 @@ How you produce it depends on where your data lives: a database query, an API ex
 ]
 ```
 
-This turns it into lines your mapping understands:
+This command writes one membership line per entry, the first two lines above:
 
 ```bash
 jq -c '.[] | {type: "membership", user_id: .id, org_id: .org, role: .role}' members.json > snapshot.jsonl
@@ -128,11 +136,12 @@ A few things to know:
 
 ## Backfill
 
-Use a backfill when tuples should exist but no event ever created them:
+Use a backfill for the first load, when the store has none of this mapping's tuples yet:
 
-- You started syncing events after your app already had data.
 - You're filling a new store, for example a staging copy or a store for a new model.
-- Your live sync was down for longer than your event source keeps history.
+- You're starting a live sync for the first time, and your app already has data.
+
+Once the mapping manages tuples in the store, use a [drift check](#drift-check) instead. A backfill only adds tuples, and a drift check also removes the ones that should be gone.
 
 ### 1. Start your live sync
 
@@ -144,7 +153,7 @@ Export your data to `snapshot.jsonl` as described in [Take a snapshot](#take-a-s
 
 ### 3. Turn the snapshot into tuples
 
-This runs on your machine. It doesn't read from or write to the store.
+Run the snapshot through the mapping to get the list of tuples to write. Then count them, so you can check the number before anything touches the store. This step runs on your machine and doesn't read from or write to the store.
 
 ```bash
 fga mapping evaluate mapping.yaml --input snapshot.jsonl \
@@ -153,11 +162,7 @@ fga mapping evaluate mapping.yaml --input snapshot.jsonl \
 jq length tuples.json
 ```
 
-```
-4
-```
-
-`jq length` counts the tuples in the file. Check it against what you expect before you write anything. Here it's 4: two memberships, one admin, one document.
+`jq length` prints the number of tuples: 4 here (two memberships, one admin, one document). If it's far from what you expect, check the snapshot before you go on.
 
 The flags:
 
@@ -169,9 +174,13 @@ If you see a `WARN unresolved tuple filter` line, your mapping uses `tuple_filte
 
 ### 4. Write the tuples
 
+Send the tuples to the store:
+
 ```bash
 fga tuple write --file tuples.json --hide-imported-tuples
 ```
+
+It prints a summary:
 
 ```json
 {"failed_count":0,"successful_count":4,"time_spent":"2.7ms","total_count":4}
@@ -189,6 +198,8 @@ Ask the store a question you already know the answer to. Bob is a member of Acme
 fga query check user:bob viewer document:roadmap
 ```
 
+You should see `"allowed":true`:
+
 ```json
 {"allowed":true,"resolution":""}
 ```
@@ -204,7 +215,7 @@ If something was removed from your data after you took the snapshot, the live sy
 
 ## Drift check
 
-Drift is when your store no longer matches your data. It happens when:
+Drift is when your store no longer matches your data. A drift check finds the differences, and its last step reconciles them. Drift happens when:
 
 - your live sync was stopped, or failed on some events;
 - something changed without sending an event, like a bulk update straight in the database;
@@ -218,7 +229,7 @@ A drift check produces two lists:
 
 ### 1. Work out the expected tuples
 
-Take a fresh snapshot first, then:
+Take a fresh snapshot as described in [Take a snapshot](#take-a-snapshot). Then turn it into tuples, and write them as a sorted list with one tuple per line so they can be compared with the store:
 
 ```bash
 fga mapping evaluate mapping.yaml --input snapshot.jsonl \
@@ -231,6 +242,8 @@ The first command is the same as backfill step 3. The second turns each tuple in
 If `evaluate` prints an error, fix it before you go on. With no expected tuples, every tuple in the store would look stale.
 
 ### 2. Read the store
+
+Read the tuples in the store, keep only the kinds the mapping writes, and write them as a sorted list in the same format as `expected.txt`:
 
 ```bash
 fga tuple read --max-pages 0 --output-format simple-json \
@@ -262,11 +275,15 @@ When you add a rule to the mapping, add its entry here too. When you remove a ru
 
 ### 3. Compare
 
+Split the differences into two files: tuples you expected but the store doesn't have, and tuples the store has but you didn't expect. Then count the lines in each:
+
 ```bash
 comm -23 expected.txt stored.txt > missing.txt   # expected, not in the store
 comm -13 expected.txt stored.txt > stale.txt     # in the store, not expected
 wc -l missing.txt stale.txt
 ```
+
+When the store matches, you'll see:
 
 ```
 0 missing.txt
@@ -274,7 +291,7 @@ wc -l missing.txt stale.txt
 0 total
 ```
 
-Two zeros means the store matches your data, and you're done.
+Two zeros means you're done.
 
 If either file has lines, open it. Here's what it looks like when Bob's tuple was lost and Dave was added by hand:
 
@@ -340,13 +357,15 @@ Everything here except the last section works offline, with no store, so it's sa
 
 ### Try a mapping by hand
 
+To see what a rule does with a record, start an interactive session. Paste a JSON record and it prints the tuples that record produces. Type `:reload` after you edit the file, or `:quit` to exit.
+
 ```bash
 fga mapping evaluate mapping.yaml -i
 ```
 
-Paste a JSON record and see the tuples it produces. Type `:reload` after you edit the file, or `:quit` to exit.
-
 ### Check the mapping against your model
+
+Check that every type and relation the mapping writes exists in your model. This catches typos before they reach the store:
 
 ```bash
 fga mapping validate --model-file model.fga mapping.yaml
@@ -356,7 +375,7 @@ fga mapping validate --model-file model.fga mapping.yaml
 mapping is valid (3 rules)
 ```
 
-This catches typos before they reach the store. If a rule had `owner` where the model says `admin`, you'd get:
+If a rule had `owner` where the model says `admin`, you'd get:
 
 ```
 rule "user is an organization admin": relation "owner" on type "organization": relation does not exist on type
@@ -384,6 +403,8 @@ Then run them:
 ```bash
 fga mapping test mapping.yaml
 ```
+
+When they pass, you'll see:
 
 ```
 PASS  admins are also members (0ms)
@@ -420,12 +441,14 @@ Add `--format junit --output-file results.xml` to `fga mapping test` if your CI 
 
 ### See what a mapping change will do
 
-Before you deploy a new version of a mapping, run your snapshot through the old file and the new one (`mapping-new.yaml` here) and compare:
+Before you deploy a new version of a mapping, run your snapshot through the old file and the new one (`mapping-new.yaml` here) and compare the tuples they produce:
 
 ```bash
 diff <(fga mapping evaluate mapping.yaml --input snapshot.jsonl --aggregate) \
      <(fga mapping evaluate mapping-new.yaml --input snapshot.jsonl --aggregate)
 ```
+
+If the new mapping writes `owner` where the old one wrote `admin`, you'd see:
 
 ```
 2c2
@@ -438,13 +461,13 @@ Each `<` line is a tuple only the old mapping produces, and each `>` line is one
 
 ### Preview what sync would do to a store
 
-This one reads your store. `events.jsonl` is a file of events in the same format as the snapshot.
+To see what `fga mapping sync` would change before it changes anything, add `--dry-run`. It prints the writes and deletes sync would make, without making them. This one reads your store. `events.jsonl` is a file of events in the same format as the snapshot.
 
 ```bash
 fga mapping sync mapping.yaml --input events.jsonl --dry-run > planned.jsonl
 ```
 
-It prints the writes and deletes sync would make, without making them. It's most useful for rules with `tuple_filters`, where the deletes depend on what's already stored. Each event is previewed against the store as it is now, not as earlier events in the file would leave it, so with `tuple_filters` the planned deletes can differ from a real run. Don't use it as a drift check: it lists writes even for tuples that already exist.
+It's most useful for rules with `tuple_filters`, where the deletes depend on what's already stored. Each event is previewed against the store as it is now, not as earlier events in the file would leave it, so with `tuple_filters` the planned deletes can differ from a real run. Don't use it as a drift check: it lists writes even for tuples that already exist.
 
 ## Quick reference
 
