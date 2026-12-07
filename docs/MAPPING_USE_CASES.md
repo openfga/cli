@@ -4,7 +4,7 @@ A mapping file tells the FGA CLI how to turn JSON records into relationship tupl
 
 Events only cover what changes after you start listening. This guide covers the rest: loading the data that was already there (backfill), checking that the store still matches your data and fixing it when it doesn't (drift check), and testing a mapping before it touches a store.
 
-If you haven't written a mapping file yet, run `fga mapping init` to get a starter file, and see the [Mapping section of the README](../README.md#mapping) for every command and flag.
+If you haven't written a mapping file yet, run `fga mapping init` to get a starter file, and see the [Mapping section of the README](../README.md#mapping) for every command and flag. The mapping language itself is defined in the mapper project: [`language-spec.md`](https://github.com/openfga/mapper/blob/main/docs/language-spec.md) covers rules, [`tuple_filters`](https://github.com/openfga/mapper/blob/main/docs/language-spec.md#tuple-filters) and [embedded tests](https://github.com/openfga/mapper/blob/main/docs/language-spec.md#embedded-tests), and [`tuple-write-spec.md`](https://github.com/openfga/mapper/blob/main/docs/tuple-write-spec.md) covers how the writes and deletes a mapping produces are applied to a store.
 
 ## Contents
 
@@ -40,7 +40,7 @@ type document
     define viewer: member from organization
 ```
 
-`mapping.yaml`, the mapping your live sync already uses:
+`mapping.yaml`, the mapping your live sync already uses. Three rules write tuples when something is added. The other three, marked `action: delete`, remove them again: when an admin is demoted to member, when a user leaves an organization (a `membership_removed` event), and when a document is deleted (a `document_removed` event).
 
 ```yaml
 version: "1"
@@ -59,13 +59,42 @@ rules:
         relation: "admin"
         object: "organization:{{ input.org_id }}"
 
+  - name: "user is not an organization admin"
+    when: input.type == "membership" && input.role != "admin"
+    action: delete
+    tuples:
+      - user: "user:{{ input.user_id }}"
+        relation: "admin"
+        object: "organization:{{ input.org_id }}"
+
+  - name: "user leaves an organization"
+    when: input.type == "membership_removed"
+    action: delete
+    tuples:
+      - user: "user:{{ input.user_id }}"
+        relation: "member"
+        object: "organization:{{ input.org_id }}"
+      - user: "user:{{ input.user_id }}"
+        relation: "admin"
+        object: "organization:{{ input.org_id }}"
+
   - name: "document belongs to an organization"
     when: input.type == "document"
     tuples:
       - user: "organization:{{ input.org_id }}"
         relation: "organization"
         object: "document:{{ input.doc_id }}"
+
+  - name: "document is deleted"
+    when: input.type == "document_removed"
+    action: delete
+    tuples:
+      - user: "organization:{{ input.org_id }}"
+        relation: "organization"
+        object: "document:{{ input.doc_id }}"
 ```
+
+Live sync can only remove the tuples the mapping has delete rules for. Without the "user leaves an organization" rule, a user who leaves keeps their `member` tuple, and so keeps access to every document in the organization. Deleting a tuple that isn't in the store is harmless, so the "user is not an organization admin" rule can run on every ordinary membership event.
 
 `snapshot.jsonl`, your current data with one record per line (more on this [below](#take-a-snapshot)):
 
@@ -99,11 +128,13 @@ From there:
 - **Backfill** writes the expected tuples to the store.
 - **Drift check** compares the expected tuples with what's in the store.
 
+A snapshot describes what exists now, so it only triggers the rules that write tuples. Delete rules only matter to live sync, where an event says something went away. That's why the drift check is needed: when a delete event never reaches live sync, the snapshot can't replay it, and only comparing with the store finds the tuple that should be gone.
+
 Use the mapping file your live sync already uses. Don't write a second one for backfills. That way the backfill writes exactly what the live sync would have written, and the drift check never reports a difference that only exists because two sets of rules disagree.
 
 ## Take a snapshot
 
-A snapshot is an export of your current data, saved as [JSON Lines](https://jsonlines.org): one JSON object per line. Each line must look like an event your mapping already handles, so the mapping can't tell a snapshot record from a live event.
+A snapshot is an export of your current data, saved as [JSON Lines](https://jsonlines.org): one JSON object per line. Each line must look like an event your mapping already handles, so the mapping can't tell a snapshot record from a live event. It only contains things that exist, so it never has removal events like `membership_removed`.
 
 For the example mapping, `snapshot.jsonl` needs one line per membership and one per document, with the fields the rules read:
 
@@ -138,11 +169,22 @@ A few things to know:
 
 A backfill is the first load. No syncing has happened yet, so your mapping hasn't written any tuples, and you want the store to start from the data you already have. The store may already hold tuples your mapping doesn't manage, and a backfill leaves those alone.
 
+Because the backfill assumes the mapping hasn't written to the store yet, there's nothing to replace or remove, so `fga tuple write` (a bulk write that only adds tuples) is enough and you don't need `fga mapping sync`.
+
 Once the mapping manages tuples in the store, use a [drift check](#drift-check) instead. A backfill only adds tuples, and a drift check also removes the ones that should be gone.
 
 ### 1. Start your live sync
 
 This guide assumes your live sync is change-based: every change to your data (a user joins, a role changes, a user leaves) reaches `fga mapping sync` as an event. Start it before you take the snapshot. Your data keeps changing while you backfill, and with the sync running those changes reach the store instead of getting lost.
+
+How events reach the sync depends on your event source. This example reads them from standard input, one JSON object per line:
+
+```bash
+your-event-consumer | fga mapping sync mapping.yaml --continue-on-error --quiet
+```
+
+- `--continue-on-error` skips an event that fails to evaluate or apply, prints it on stderr, and keeps going. Without it, sync stops at the first bad event. When it's done, sync exits non-zero if it skipped any. A skipped event is drift, so the [drift check](#drift-check) is what eventually repairs it.
+- `--quiet` turns off the progress line, which is useful when the output goes to a log. Errors are still printed.
 
 ### 2. Take the snapshot
 
@@ -164,7 +206,7 @@ jq length tuples.json
 The flags:
 
 - `--aggregate` removes duplicate tuples and stops with an error if two records ask for opposite things.
-- `--writes-only` produces plain tuples that `fga tuple write` accepts as they are.
+- `--writes-only` keeps only the tuples to write, as plain tuples that `fga tuple write` accepts as they are. It drops every `action: delete` tuple (here, the one that removes an `admin` tuple for Bob, who isn't an admin) and every rule that uses `tuple_filters`. Neither has anything to do in a first load.
 - `--format json` writes one JSON array instead of one tuple per line.
 
 If you see a `WARN unresolved tuple filter` line, your mapping uses `tuple_filters`. See [If your mapping uses tuple_filters](#if-your-mapping-uses-tuple_filters).
@@ -203,7 +245,7 @@ You should see `"allowed":true`:
 
 ### 6. Run a drift check
 
-If something was removed from your data after you took the snapshot, the live sync deleted its tuple, but step 4 wrote it back from the snapshot. Run a [drift check](#drift-check) to find those tuples and remove them.
+If something was removed from your data after you took the snapshot, live sync removed its tuple (as long as the mapping has a delete rule for it), but step 4 wrote it back from the snapshot. Run a [drift check](#drift-check) to find those tuples and remove them, and keep running it on a schedule from then on.
 
 ### Notes
 
@@ -212,10 +254,14 @@ If something was removed from your data after you took the snapshot, the live sy
 
 ## Drift check
 
-Drift is when your store no longer matches your data. A drift check finds the differences, and its last step reconciles them. Drift happens when:
+Drift is when your store no longer matches your data. A drift check finds the differences, and its last step reconciles them.
 
-- your live sync was stopped, failed on some events, or was down for longer than your event source keeps history;
-- something changed without sending an event, like a bulk update straight in the database;
+The drift check isn't optional. Its main job is catching tuples that should have been deleted. Live sync removes a tuple only when a delete event reaches it, and if that event is lost, the tuple stays and someone keeps access they should have lost. Nothing else repairs that: replaying the snapshot can't, because a snapshot has no record of something that no longer exists, and [`tuple_filters`](#if-your-mapping-uses-tuple_filters) can't either. Run the drift check [on a schedule](#6-run-it-on-a-schedule).
+
+Drift happens when:
+
+- your live sync was stopped, failed on some events, skipped them with `--continue-on-error`, or was down for longer than your event source keeps history;
+- something changed without sending an event, like a bulk update or delete straight in the database;
 - someone edited the store by hand;
 - you changed the mapping, and older tuples still follow the old rules.
 
@@ -224,43 +270,53 @@ A drift check produces two lists:
 - **Missing:** expected, but not in the store. Someone lacks access they should have.
 - **Stale:** in the store, but not expected. Someone has access they should no longer have.
 
+### Before you start
+
+The drift check only compares the kinds of tuple the mapping writes, listed by hand in an `IN(...)` filter (see [step 2](#2-read-the-store)). Two things must be true before you let step 5 delete anything:
+
+- **The mapping must be the only thing that writes those kinds of tuple.** The drift check treats every stored tuple of those kinds that isn't in the snapshot as stale. If your app also writes `member` tuples on organizations some other way, they're all listed as stale, and step 5 deletes them. If something else writes the same kinds, move those writes into the mapping first, or don't use the repair step.
+- **The `IN(...)` list must match the mapping.** It's a hand-kept copy of the relations and object types the mapping writes, the same kind of second set of rules [How it works](#how-it-works) warns against. Review it every time the mapping changes, as part of the same change.
+
 ### 1. Work out the expected tuples
 
-Take a fresh snapshot as described in [Take a snapshot](#take-a-snapshot). Then turn it into tuples, and write them as a sorted list with one tuple per line so they can be compared with the store:
+Steps 1 to 3 make up one script, `drift-check.sh`. Run it as a script rather than pasting the commands into a terminal: `set -euo pipefail` makes it stop at the first command that fails. Without it, a failed `evaluate` leaves `tuples.json` empty, every tuple in the store looks stale, and step 5 would delete them all.
+
+Take a fresh snapshot as described in [Take a snapshot](#take-a-snapshot). The first part of the script turns it into tuples, checks that the result is a JSON array, and writes the tuples as a sorted list with one tuple per line so they can be compared with the store:
 
 ```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
 fga mapping evaluate mapping.yaml --input snapshot.jsonl \
-  --aggregate --writes-only --format json > tuples.json &&
+  --aggregate --writes-only --format json > tuples.json
+jq -e 'type == "array"' tuples.json > /dev/null
 jq -r '.[] | [.user, .relation, .object] | @tsv' tuples.json | sort -u > expected.txt
 ```
 
-The first command is the same as backfill step 3. The second turns each tuple into one tab-separated line, `user relation object`, so it's easy to compare. The `&&` runs it only if the first one succeeds.
-
-If `evaluate` prints an error, fix it before you go on. With no expected tuples, every tuple in the store would look stale.
+The `evaluate` command is the same as backfill step 3. `jq -e` exits with an error if `tuples.json` isn't an array, for example when it's empty. The last line turns each tuple into one tab-separated line, `user relation object`, so it's easy to compare.
 
 ### 2. Read the store
 
-Read the tuples in the store, keep only the kinds the mapping writes, and write them as a sorted list in the same format as `expected.txt`:
+The next part reads the tuples in the store, checks that the result is an array, keeps only the kinds the mapping writes, and writes them as a sorted list in the same format as `expected.txt`:
 
 ```bash
-fga tuple read --max-pages 0 --output-format simple-json \
-  | jq -r '.[]
-      | select("\(.relation) \(.object | split(":")[0])" | IN(
-          "member organization",
-          "admin organization",
-          "organization document"
-        ))
-      | [.user, .relation, .object] | @tsv' \
+fga tuple read --max-pages 0 --output-format simple-json > store.json
+jq -e 'type == "array"' store.json > /dev/null
+jq -r '.[]
+    | select("\(.relation) \(.object | split(":")[0])" | IN(
+        "member organization",
+        "admin organization",
+        "organization document"
+      ))
+    | [.user, .relation, .object] | @tsv' store.json \
   | sort -u > stored.txt
 ```
 
 `--max-pages 0` reads every tuple in the store.
 
-Don't skip the `IN(...)` list. Your app may write tuples of its own that the mapping knows nothing about. Those would all look stale, so the list keeps only the kinds of tuple the mapping writes.
+Don't skip the `IN(...)` list. Your app may write tuples of its own that the mapping knows nothing about, and without the list they would all look stale. Check the [prerequisites](#before-you-start) before you rely on it.
 
-This only works if the mapping is the only thing that writes those kinds. If your app also writes `member` tuples on organizations some other way, the drift check lists them as stale and step 5 would delete them.
-
-Each entry is a relation followed by an object type, one per tuple in your mapping:
+Each entry is a relation followed by an object type, one per kind of tuple the mapping writes:
 
 | Entry | Comes from the rule |
 | --- | --- |
@@ -272,12 +328,19 @@ When you add a rule to the mapping, add its entry here too. When you remove a ru
 
 ### 3. Compare
 
-Split the differences into two files: tuples you expected but the store doesn't have, and tuples the store has but you didn't expect. Then count the lines in each:
+The last part splits the differences into two files, tuples you expected but the store doesn't have and tuples the store has but you didn't expect, then counts the lines in each:
 
 ```bash
 comm -23 expected.txt stored.txt > missing.txt   # expected, not in the store
 comm -13 expected.txt stored.txt > stale.txt     # in the store, not expected
 wc -l missing.txt stale.txt
+```
+
+Save the three parts as `drift-check.sh`, make it executable, and run it:
+
+```bash
+chmod +x drift-check.sh
+./drift-check.sh
 ```
 
 When the store matches, you'll see:
@@ -302,7 +365,7 @@ user:dave	member	organization:acme
 
 ### 4. Confirm
 
-Your snapshot and your store were read at slightly different times, and your live sync may still be delivering events from that gap. Wait a little longer than your sync usually takes to deliver an event, then run steps 1 to 3 again. Lines that disappear were just delay. Lines that show up both times are almost certainly real drift.
+Your snapshot and your store were read at slightly different times, and your live sync may still be delivering events from that gap. Wait a little longer than your sync usually takes to deliver an event, take a fresh snapshot, and run `./drift-check.sh` again. Lines that disappear were just delay. Lines that show up both times are almost certainly real drift.
 
 ### 5. Repair
 
@@ -314,7 +377,7 @@ jq -R -n '[inputs | split("\t") | {user: .[0], relation: .[1], object: .[2]}]' m
 fga tuple write --file missing.json --hide-imported-tuples
 ```
 
-**Stale tuples:** read `stale.txt` carefully first. Deleting a tuple takes access away from someone. When you're sure, turn the file into JSON the same way and delete:
+**Stale tuples:** check the [prerequisites](#before-you-start) and read `stale.txt` carefully first. Deleting a tuple takes access away from someone. When you're sure, turn the file into JSON the same way and delete:
 
 ```bash
 jq -R -n '[inputs | split("\t") | {user: .[0], relation: .[1], object: .[2]}]' stale.txt > stale.json
@@ -322,18 +385,49 @@ jq -R -n '[inputs | split("\t") | {user: .[0], relation: .[1], object: .[2]}]' s
 fga tuple delete --file stale.json
 ```
 
-Run steps 1 to 3 once more. You should see two zeros.
+Run `./drift-check.sh` once more. You should see two zeros.
+
+### 6. Run it on a schedule
+
+Run the drift check regularly, not just after a backfill: it's the only thing that catches a lost delete event. Schedule a job (cron, your CI's scheduled pipelines, or similar) that takes a fresh snapshot, runs `drift-check.sh`, and alerts someone when there's drift. This line exits non-zero when either file has lines, so the job can fail on it:
+
+```bash
+test ! -s missing.txt && test ! -s stale.txt
+```
+
+How often depends on how long you can accept someone keeping access they should have lost. Daily is a reasonable start. Leave the repair to a person, so someone reads `stale.txt` before anything is deleted.
 
 ### Notes
 
 - The check compares user, relation and object only. If your tuples have [conditions](https://openfga.dev/docs/modeling/conditions), a tuple whose condition changed won't show up as drift.
 - Changing the authorization model can change who has access without changing a single tuple. The drift check only looks at tuples, so it won't catch that.
 - `fga tuple read --max-pages 0` holds the whole store in memory. For millions of tuples, read page by page with the [Read API](https://openfga.dev/api/service) instead.
-- Running a drift check on a schedule, weekly for example, tells you whether your live sync is keeping up.
 
 ## If your mapping uses tuple_filters
 
-`tuple_filters` is a rule option for values that get replaced rather than added, like a user's single role in an organization. The rule reads what the store holds for that user or object and swaps it for the new tuples. That needs a store to read from, so `--writes-only` leaves those rules out and prints a warning:
+`tuple_filters` is a rule option for values that get replaced rather than added, like a user's roles in an organization. The rule reads what the store holds for that user or object and swaps it for the new tuples. See [Tuple Filters](https://github.com/openfga/mapper/blob/main/docs/language-spec.md#tuple-filters) in the language spec for the rule syntax, and [`tuple-write-spec.md`](https://github.com/openfga/mapper/blob/main/docs/tuple-write-spec.md) for how sync reads, compares and writes.
+
+For example, this rule could replace the first three rules of the example mapping. On every membership event, sync reads all of that user's tuples on that organization and replaces them with `member`, plus `admin` if the role is admin, so a demotion removes `admin` without a separate delete rule:
+
+```yaml
+  - name: "user's roles in an organization"
+    when: input.type == "membership"
+    tuple_filters:
+      - user: "user:{{ input.user_id }}"
+        object: "organization:{{ input.org_id }}"
+    tuples:
+      - user: "user:{{ input.user_id }}"
+        relation: "member"
+        object: "organization:{{ input.org_id }}"
+      - when: input.role == "admin"
+        user: "user:{{ input.user_id }}"
+        relation: "admin"
+        object: "organization:{{ input.org_id }}"
+```
+
+This repairs some drift on its own: the next time a membership record for Anne and Acme reaches sync, whatever the store holds for that pair is replaced with the right tuples. It can't recover a missed deletion, though. If Anne leaves and the `membership_removed` event is lost, no record for Anne and Acme ever arrives again, in live events or in the snapshot, so the filter never runs. You still need the delete rule and the [drift check](#drift-check), and the [prerequisites](#before-you-start) still apply.
+
+That read needs a store, so `--writes-only` leaves those rules out and prints a warning:
 
 ```
 WARN unresolved tuple filter (needs a store to expand): action=patch user=user:anne relation= object=organization:acme
@@ -346,7 +440,7 @@ fga mapping evaluate mapping.yaml --input snapshot.jsonl --aggregate --format js
   | jq '[.writes[], .tuple_filter_operations[].tuples[]]' > tuples.json
 ```
 
-Everything else in the backfill and the drift check stays the same. Any tuples a filter would have replaced show up as stale in the next drift check.
+Everything else in the backfill and the drift check stays the same. Any tuples a filter would have replaced show up as stale in the next drift check. To check that a filter covers every tuple its rule writes, add a [test](#test-rules-that-use-tuple_filters).
 
 ## Other uses
 
@@ -369,7 +463,7 @@ fga mapping validate --model-file model.fga mapping.yaml
 ```
 
 ```
-mapping is valid (3 rules)
+mapping is valid (6 rules)
 ```
 
 If a rule had `owner` where the model says `admin`, you'd get:
@@ -380,7 +474,7 @@ rule "user is an organization admin": relation "owner" on type "organization": r
 
 ### Write tests next to your rules
 
-Add a `tests` block to the bottom of `mapping.yaml`. Each test gives an input record and the tuples you expect back:
+Add a `tests` block to the bottom of `mapping.yaml`. Each test gives an input record and the tuples you expect back. A tuple with `action: delete` is one the record should remove; without `action`, it's one to write. The [Embedded Tests](https://github.com/openfga/mapper/blob/main/docs/language-spec.md#embedded-tests) section of the language spec lists every field.
 
 ```yaml
 tests:
@@ -389,6 +483,18 @@ tests:
     expect_tuples:
       - {user: "user:anne", relation: "member", object: "organization:acme"}
       - {user: "user:anne", relation: "admin", object: "organization:acme"}
+
+  - name: "demoted admins lose admin"
+    input: {type: "membership", user_id: "anne", org_id: "acme", role: "member"}
+    expect_tuples:
+      - {user: "user:anne", relation: "member", object: "organization:acme"}
+      - {user: "user:anne", relation: "admin", object: "organization:acme", action: "delete"}
+
+  - name: "leaving removes every role"
+    input: {type: "membership_removed", user_id: "anne", org_id: "acme"}
+    expect_tuples:
+      - {user: "user:anne", relation: "member", object: "organization:acme", action: "delete"}
+      - {user: "user:anne", relation: "admin", object: "organization:acme", action: "delete"}
 
   - name: "other events are ignored"
     input: {type: "login", user_id: "anne"}
@@ -405,9 +511,11 @@ When they pass, you'll see:
 
 ```
 PASS  admins are also members (0ms)
+PASS  demoted admins lose admin (0ms)
+PASS  leaving removes every role (0ms)
 PASS  other events are ignored (0ms)
 
-2 passed, 0 failed (0ms)
+4 passed, 0 failed (0ms)
 ```
 
 When a test fails, the output lists the tuples that were missing and the ones that were extra. Here the test expected `owner` but the rule produces `admin`. The counts match, but the tuples don't:
@@ -423,7 +531,25 @@ When a test fails, the output lists the tuples that were missing and the ones th
       + user:anne  admin  organization:acme  [write]
 ```
 
-The second test uses `expect_tuples: []` to check that an unrelated event produces nothing. That catches a `when` condition that matches more than you meant.
+The removal tests matter as much as the others: they're what tells you live sync can take access away. The last test uses `expect_tuples: []` to check that an unrelated event produces nothing. That catches a `when` condition that matches more than you meant.
+
+### Test rules that use tuple_filters
+
+For a rule with `tuple_filters`, a test can also check the filters the rule produces, with `expect_tuple_filters`, and check that every tuple it writes falls inside one of those filters, with `assert_writes_covered_by_filter: true`. This test is for the [`tuple_filters` rule](#if-your-mapping-uses-tuple_filters) shown earlier:
+
+```yaml
+tests:
+  - name: "a membership replaces the user's roles"
+    input: {type: "membership", user_id: "anne", org_id: "acme", role: "admin"}
+    expect_tuples:
+      - {user: "user:anne", relation: "member", object: "organization:acme"}
+      - {user: "user:anne", relation: "admin", object: "organization:acme"}
+    expect_tuple_filters:
+      - {user: "user:anne", object: "organization:acme"}
+    assert_writes_covered_by_filter: true
+```
+
+The coverage check catches tuples no filter would ever clean up. Say the filter had `relation: "member"`. It would still write the `admin` tuple, but the filter would only read `member` tuples, so nothing would remove `admin` after a demotion. With `assert_writes_covered_by_filter: true`, that test fails even though the tuples and filters are what it expects. Without the assertion, it passes, and you'd only find out when `fga mapping sync` rejects the record. See [Tuple Filter Coverage Validation](https://github.com/openfga/mapper/blob/main/docs/language-spec.md#tuple-filter-coverage-validation) in the language spec.
 
 ### Run the checks in CI
 
@@ -445,16 +571,20 @@ diff <(fga mapping evaluate mapping.yaml --input snapshot.jsonl --aggregate) \
      <(fga mapping evaluate mapping-new.yaml --input snapshot.jsonl --aggregate)
 ```
 
-If the new mapping writes `owner` where the old one wrote `admin`, you'd see:
+If the new mapping uses `owner` everywhere the old one used `admin`, you'd see:
 
 ```
 2c2
 < {"op":"write","user":"user:anne","relation":"admin","object":"organization:acme"}
 ---
 > {"op":"write","user":"user:anne","relation":"owner","object":"organization:acme"}
+4c4
+< {"op":"delete","user":"user:bob","relation":"admin","object":"organization:acme"}
+---
+> {"op":"delete","user":"user:bob","relation":"owner","object":"organization:acme"}
 ```
 
-Each `<` line is a tuple only the old mapping produces, and each `>` line is one only the new mapping produces. Once the new mapping is live, a [drift check](#drift-check) with it adds the new tuples and lists the old ones as stale, so existing data catches up too. Keep the old entry in the `IN(...)` list until then (see [step 2](#2-read-the-store)), or the old tuples won't show up.
+Each `<` line is a tuple only the old mapping produces, and each `>` line is one only the new mapping produces. Without `--writes-only`, the output includes deletes too, so you also see the delete rules change. Once the new mapping is live, a [drift check](#drift-check) with it adds the new tuples and lists the old ones as stale, so existing data catches up too. Keep the old entry in the `IN(...)` list until then (see [step 2](#2-read-the-store)), or the old tuples won't show up.
 
 ### Preview what sync would do to a store
 
@@ -477,6 +607,7 @@ It's most useful for rules with `tuple_filters`, where the deletes depend on wha
 | Turn a snapshot into tuples | `fga mapping evaluate mapping.yaml --input snapshot.jsonl --aggregate --writes-only --format json > tuples.json` |
 | Write tuples to the store | `fga tuple write --file tuples.json --hide-imported-tuples` |
 | Read every tuple in the store | `fga tuple read --max-pages 0 --output-format simple-json` |
+| Run a drift check | `./drift-check.sh` (see [Drift check](#drift-check)) |
 | Delete tuples from a file | `fga tuple delete --file stale.json` |
-| Apply live events to the store | `fga mapping sync mapping.yaml --input events.jsonl` |
+| Apply live events to the store | `fga mapping sync mapping.yaml --input events.jsonl --continue-on-error --quiet` |
 | Preview what sync would change | `fga mapping sync mapping.yaml --input events.jsonl --dry-run` |
