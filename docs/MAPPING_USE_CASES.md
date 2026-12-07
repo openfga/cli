@@ -213,19 +213,13 @@ If you see a `WARN unresolved tuple filter` line, your mapping uses `tuple_filte
 
 ### 4. Write the tuples
 
-Send the tuples to the store:
+Send the tuples to the store. `fga tuple write` exits successfully even when some tuples fail, so the `jq -e` part checks that `failed_count` is `0`:
 
 ```bash
-fga tuple write --file tuples.json --hide-imported-tuples
+fga tuple write --file tuples.json --hide-imported-tuples | jq -e '.failed_count == 0'
 ```
 
-It prints a summary:
-
-```json
-{"failed_count":0,"successful_count":4,"time_spent":"2.7ms","total_count":4}
-```
-
-`failed_count` must be `0`. Check the number itself: the command exits successfully even when some tuples fail. If any fail, run it without `--hide-imported-tuples` to see which ones and why.
+It prints `true` when every tuple was written. If it prints `false`, run the write again without `--hide-imported-tuples` and the `jq` part to see which tuples failed and why.
 
 Running this again is safe. Tuples that already exist are skipped.
 
@@ -374,7 +368,7 @@ Your snapshot and your store were read at slightly different times, and your liv
 ```bash
 jq -R -n '[inputs | split("\t") | {user: .[0], relation: .[1], object: .[2]}]' missing.txt > missing.json
 
-fga tuple write --file missing.json --hide-imported-tuples
+fga tuple write --file missing.json --hide-imported-tuples | jq -e '.failed_count == 0'
 ```
 
 **Stale tuples:** check the [prerequisites](#before-you-start) and read `stale.txt` carefully first. Deleting a tuple takes access away from someone. When you're sure, turn the file into JSON the same way and delete:
@@ -389,10 +383,10 @@ Run `./drift-check.sh` once more. You should see two zeros.
 
 ### 6. Run it on a schedule
 
-Run the drift check regularly, not just after a backfill: it's the only thing that catches a lost delete event. Schedule a job (cron, your CI's scheduled pipelines, or similar) that takes a fresh snapshot, runs `drift-check.sh`, and alerts someone when there's drift. This line exits non-zero when either file has lines, so the job can fail on it:
+Run the drift check regularly, not just after a backfill: it's the only thing that catches a lost delete event. Schedule a job (cron, your CI's scheduled pipelines, or similar) that takes a fresh snapshot, runs `drift-check.sh`, and alerts someone when there's drift. This line exits non-zero when the drift check fails or when either file has lines, so the job can fail on it:
 
 ```bash
-test ! -s missing.txt && test ! -s stale.txt
+./drift-check.sh && test ! -s missing.txt && test ! -s stale.txt
 ```
 
 How often depends on how long you can accept someone keeping access they should have lost. Daily is a reasonable start. Leave the repair to a person, so someone reads `stale.txt` before anything is deleted.
