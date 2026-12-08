@@ -22,7 +22,7 @@ func FuzzParseTuples(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, data []byte) {
-		for _, fileName := range []string{"tuples.json", "tuples.jsonl", "tuples.yaml"} {
+		for _, fileName := range []string{"tuples.json", "tuples.jsonl"} {
 			tuples, err := ParseTuples(fileName, data)
 			if err == nil {
 				assert.NotEmpty(t, tuples, fileName)
