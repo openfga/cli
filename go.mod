@@ -5,8 +5,8 @@ go 1.26.0 // floor: support one version back; run with the latest (toolchain bel
 toolchain go1.27.4
 
 require (
-	github.com/charmbracelet/huh v1.0.0
-	github.com/charmbracelet/lipgloss v1.1.0
+	github.com/charmbracelet/huh v1.0.1
+	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/mattn/go-isatty v0.0.24
 	github.com/muesli/mango-cobra v1.3.0
 	github.com/muesli/roff v0.1.0
