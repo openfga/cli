@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"context"
+	"time"
 
 	"github.com/openfga/go-sdk/client"
 	"github.com/openfga/openfga/pkg/server"
@@ -60,6 +61,8 @@ func RunTests(
 	defer stopServerFn()
 
 	for _, test := range storeData.Tests {
+		started := time.Now()
+
 		result, err := RunTest(
 			ctx,
 			fgaClient,
@@ -72,6 +75,7 @@ func RunTests(
 			return testResults, err
 		}
 
+		result.Duration = time.Since(started)
 		testResults.Results = append(testResults.Results, result)
 	}
 
