@@ -300,7 +300,7 @@ jobs:
     needs: [ release-provenance, image-provenance ]
     permissions:
       contents: write
-    uses: openfga/.github/.github/workflows/undraft-release.yml@835baf31562809ad9eb884c73efc5b79318f700f # pin@main
+    uses: openfga/.github/.github/workflows/undraft-release.yml@998d8e629c0362827ca44739ebcc85e003fe2ff1 # pin@main
 
   verification-with-slsa-verifier:
     needs: [ undraft-release, binary-provenance ]
@@ -316,8 +316,9 @@ jobs:
           PROVENANCE: "${{ needs.binary-provenance.outputs.provenance-name }}"
         run: |
           set -euo pipefail
+          # Binary provenance covers GoReleaser assets, not the shared workflow's source archive.
           gh -R "$GITHUB_REPOSITORY" release download "$GITHUB_REF_NAME" \
-            -p "$PROVENANCE" -p "*.tar.gz" -p "*.tar.gz.sbom.json"
+            -p "$PROVENANCE" -p "fga_*.tar.gz" -p "fga_*.tar.gz.sbom.json"
 
       - name: Verify assets
         env:
@@ -327,7 +328,7 @@ jobs:
             --provenance-path "$PROVENANCE" \
             --source-uri "github.com/$GITHUB_REPOSITORY" \
             --source-tag "$GITHUB_REF_NAME" \
-            *.tar.gz *.tar.gz.sbom.json
+            fga_*.tar.gz fga_*.tar.gz.sbom.json
 
   verification-with-cosign:
     needs: [ goreleaser, image-provenance ]
