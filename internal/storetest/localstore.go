@@ -92,10 +92,20 @@ func getLocalServerModelAndTuples(
 		memory.WithMaxTypesPerAuthorizationModel(serverConfig.MaxTypesPerAuthorizationModel),
 	)
 
-	fgaServer, err := server.NewServerWithOpts(
+	serverOpts := []server.OpenFGAServiceV1Option{
 		server.WithDatastore(datastore),
 		server.WithExperimentals(serverconfig.ExperimentalInlineExpressions),
-	)
+	}
+
+	if serverConfig.ResolveNodeLimit > 0 {
+		serverOpts = append(serverOpts, server.WithResolveNodeLimit(serverConfig.ResolveNodeLimit))
+	}
+
+	if serverConfig.ResolveNodeBreadthLimit > 0 {
+		serverOpts = append(serverOpts, server.WithResolveNodeBreadthLimit(serverConfig.ResolveNodeBreadthLimit))
+	}
+
+	fgaServer, err := server.NewServerWithOpts(serverOpts...)
 	if err != nil {
 		return nil, nil, stopServerFn, err //nolint:wrapcheck
 	}
