@@ -44,7 +44,7 @@ func TestReadConfig(t *testing.T) {
 		var stderr bytes.Buffer
 		readConfig(viperInstance, &stderr)
 
-		assert.Contains(t, stderr.String(), "Warning: ignoring config file "+configFile+": ")
+		assert.Contains(t, stderr.String(), "Warning: ignoring config file "+configFile+": While parsing config: yaml: ")
 		assert.Empty(t, viperInstance.GetString("api-url"))
 	})
 
@@ -65,7 +65,7 @@ func TestReadConfig(t *testing.T) {
 		var stderr bytes.Buffer
 		readConfig(viperInstance, &stderr)
 
-		assert.Contains(t, stderr.String(), "Warning: ignoring config file "+configFile+": ")
+		assert.Contains(t, stderr.String(), "Warning: ignoring config file "+configFile+": While parsing config: yaml: ")
 		assert.Empty(t, viperInstance.GetString("api-url"))
 	})
 
@@ -80,7 +80,7 @@ func TestReadConfig(t *testing.T) {
 		var stderr bytes.Buffer
 		readConfig(viperInstance, &stderr)
 
-		assert.Contains(t, stderr.String(), "Warning: ignoring config file "+configFile+": ")
+		assert.Contains(t, stderr.String(), "Warning: ignoring config file "+configFile+": open "+configFile+": ")
 	})
 
 	t.Run("no config file found", func(t *testing.T) {
