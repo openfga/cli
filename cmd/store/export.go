@@ -19,7 +19,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"io"
 	"math"
 	"os"
 
@@ -130,33 +129,21 @@ func buildStoreData(ctx context.Context, config fga.ClientConfig, fgaClient clie
 	return storeData, nil
 }
 
-// statusWriter is where progress messages go: stderr when --jq is set, so that stdout carries only
-// the filter results.
-func statusWriter() io.Writer {
-	if output.JQFilterSet() {
-		return os.Stderr
-	}
-
-	return os.Stdout
-}
-
 // exportCmd represents the export store command.
 var exportCmd = &cobra.Command{
 	Use:     "export",
 	Short:   "Export store data",
 	Long:    `Export a store to YAML`,
 	Example: "fga store export",
+	// With --output-file only an empty object reaches output.Display, and without it the YAML is
+	// printed directly, so a --jq filter has nothing useful to work on.
+	Annotations: map[string]string{output.JQUnsupportedAnnotation: "true"},
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		clientConfig := cmdutils.GetClientConfig(cmd)
 
 		fgaClient, err := clientConfig.GetFgaClient()
 		if err != nil {
 			return fmt.Errorf("failed to initialize FGA Client due to %w", err)
-		}
-
-		fileName, _ := cmd.Flags().GetString("output-file")
-		if fileName == "" && output.JQFilterSet() {
-			return fmt.Errorf("%w, not by store export without --output-file", output.ErrJQNotApplied)
 		}
 
 		maxTupleCount, _ := cmd.Flags().GetUint("max-tuples")
@@ -172,6 +159,7 @@ var exportCmd = &cobra.Command{
 				return fmt.Errorf("unable to marshal storedata yaml: %w", err)
 			}
 
+			fileName, _ := cmd.Flags().GetString("output-file")
 			if fileName == "" {
 				fmt.Println(string(storeYaml))
 
@@ -185,7 +173,7 @@ var exportCmd = &cobra.Command{
 				}
 
 				if !confirm {
-					fmt.Fprintln(statusWriter(), "cancelled")
+					fmt.Println("cancelled")
 
 					return output.Display(output.EmptyStruct{})
 				}
@@ -196,7 +184,7 @@ var exportCmd = &cobra.Command{
 				return err //nolint:wrapcheck
 			}
 
-			fmt.Fprintf(statusWriter(), "model written to %s\n", fileName)
+			fmt.Printf("model written to %s\n", fileName)
 		}
 
 		return output.Display(output.EmptyStruct{})
