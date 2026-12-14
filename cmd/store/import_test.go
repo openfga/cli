@@ -506,9 +506,13 @@ func TestImportStoreAssertionsCarryTestTuplesAndContext(t *testing.T) {
 	modelID, storeID := testModelID, testStoreID
 	expectedOptions := client.ClientWriteAssertionsOptions{AuthorizationModelId: &modelID, StoreId: &storeID}
 
-	testTuples := []client.ClientContextualTupleKey{
-		{User: "folder:5", Relation: "parent", Object: "folder:product-2021"},
+	testTuples := make([]client.ClientContextualTupleKey, maxContextualTuplesPerAssertion)
+	for i := range testTuples {
+		testTuples[i] = client.ClientContextualTupleKey{
+			User: fmt.Sprintf("folder:%d", i), Relation: "parent", Object: "folder:product-2021",
+		}
 	}
+
 	context := map[string]any{"some": "value"}
 
 	expectedAssertions := []client.ClientAssertion{

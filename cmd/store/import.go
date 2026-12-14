@@ -281,7 +281,7 @@ func importAssertions(
 
 // dropContextualTuplesOverSizeLimit removes the contextual tuples of assertions, starting from the last one,
 // until the assertions fit in one WriteAssertions request. If they still don't fit, it then removes the
-// context of the last assertions too, which main never wrote.
+// context of the last assertions too, which earlier CLI versions never wrote either.
 func dropContextualTuplesOverSizeLimit(assertions []client.ClientAssertion) {
 	sizes := make([]int, len(assertions))
 	total := 0
