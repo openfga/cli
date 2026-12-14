@@ -228,6 +228,11 @@ var readCmd = &cobra.Command{
 			return fmt.Errorf("%w, not with --output-format csv", output.ErrJQNotApplied)
 		}
 
+		outputFile, _ := cmd.Flags().GetString("output-file")
+		if outputFile != "" && output.JQFilterSet() {
+			return fmt.Errorf("%w, not with --output-file", output.ErrJQNotApplied)
+		}
+
 		user, _ := cmd.Flags().GetString("user")
 		relation, _ := cmd.Flags().GetString("relation")
 		object, _ := cmd.Flags().GetString("object")
@@ -272,7 +277,6 @@ var readCmd = &cobra.Command{
 		}
 
 		simpleOutput, _ := cmd.Flags().GetBool("simple-output")
-		outputFile, _ := cmd.Flags().GetString("output-file")
 
 		return displayReadResponse(response, outputFormat, simpleOutput, outputFile)
 	},
