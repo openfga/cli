@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	serverconfig "github.com/openfga/openfga/pkg/server/config"
 	"github.com/spf13/cobra"
 
 	"github.com/openfga/cli/internal/clierrors"
@@ -77,8 +78,28 @@ var modelTestCmd = &cobra.Command{
 				"max-types-per-authorization-model must be greater than 0")
 		}
 
+		resolveNodeLimit, err := cmd.Flags().GetUint32("resolve-node-limit")
+		if err != nil {
+			return fmt.Errorf("failed to get resolve-node-limit flag: %w", err)
+		}
+
+		if resolveNodeLimit == 0 {
+			return clierrors.ValidationError("model test", "resolve-node-limit must be greater than 0")
+		}
+
+		resolveNodeBreadthLimit, err := cmd.Flags().GetUint32("resolve-node-breadth-limit")
+		if err != nil {
+			return fmt.Errorf("failed to get resolve-node-breadth-limit flag: %w", err)
+		}
+
+		if resolveNodeBreadthLimit == 0 {
+			return clierrors.ValidationError("model test", "resolve-node-breadth-limit must be greater than 0")
+		}
+
 		serverConfig := storetest.LocalServerConfig{
 			MaxTypesPerAuthorizationModel: maxTypes,
+			ResolveNodeLimit:              resolveNodeLimit,
+			ResolveNodeBreadthLimit:       resolveNodeBreadthLimit,
 		}
 
 		fileNames, err := resolveTestFiles(testsFileName)
@@ -230,6 +251,10 @@ func init() {
 	modelTestCmd.Flags().Bool("suppress-summary", false, "Suppress the plain text summary output")
 	modelTestCmd.Flags().Int("max-types-per-authorization-model", 100, //nolint:mnd
 		"Max allowed number of type definitions per authorization model")
+	modelTestCmd.Flags().Uint32("resolve-node-limit", serverconfig.DefaultResolveNodeLimit,
+		"Max resolution depth of a query, i.e. how deeply nested an authorization model can be before a query errors out")
+	modelTestCmd.Flags().Uint32("resolve-node-breadth-limit", serverconfig.DefaultResolveNodeBreadthLimit,
+		"Max number of nodes on a given level of a query's resolution tree that can be evaluated concurrently")
 	modelTestCmd.Flags().Bool("allow-external-files", false, "Allow model_file, tuple_file and tuple_files references in the test file to resolve to paths outside the test file's directory. Only enable this for test files you trust.") //nolint:lll
 
 	if err := modelTestCmd.MarkFlagRequired("tests"); err != nil {
