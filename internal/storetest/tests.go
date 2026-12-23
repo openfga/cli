@@ -20,6 +20,12 @@ type ModelTestOptions struct {
 // here as needed (see https://github.com/openfga/cli/issues/564).
 type LocalServerConfig struct {
 	MaxTypesPerAuthorizationModel int
+	// ResolveNodeLimit is how deeply nested an authorization model can be before a query errors out.
+	// If zero, the OpenFGA server default is used.
+	ResolveNodeLimit uint32
+	// ResolveNodeBreadthLimit is how many nodes on a given level of a query's resolution tree can be
+	// evaluated concurrently. If zero, the OpenFGA server default is used.
+	ResolveNodeBreadthLimit uint32
 }
 
 func RunTest(
