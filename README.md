@@ -51,6 +51,7 @@ A cross-platform CLI to interact with an OpenFGA server
       - [Scaffold a Mapping File](#init-mapping)
       - [Evaluate Against JSON Input](#run-mapping)
       - [Sync to Store](#sync-mapping)
+    - [API Requests](#api-requests)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -1423,6 +1424,43 @@ With `--quiet`, only errors appear on stderr.
 {"op":"write","user":"user:anne","relation":"member","object":"org:acme"}
 {"op":"delete","user":"user:bob","relation":"member","object":"org:acme"}
 ```
+
+#### API Requests
+
+| Description                                      | command | parameters                                              | example                                                     |
+|--------------------------------------------------|---------|---------------------------------------------------------|-------------------------------------------------------------|
+| [Send a Request to the API](#api)                | `api`   | `--store-id`, `--data`, `--query`, `--stream`           | `fga api "stores/{store_id}" --store-id=01H0H015178Y2V4CX10C2KGHF4` |
+
+##### API
+
+Send a request to any endpoint of the [OpenFGA API](https://openfga.dev/api/service), including the ones that have no command of their own. The request uses the same API URL, credentials and custom headers as the other commands.
+
+###### Command
+fga **api** [method] <path> [--data <json|@file|@->] [--query <key>=<value>]* [--stream] [--store-id=<store-id>]
+
+###### Parameters
+* `method`: HTTP method (optional, default=`POST` if there is a request body, `GET` otherwise)
+* `path`: Path relative to `--api-url`, with or without the leading `/`. `{store_id}` is replaced with the store id
+* `--store-id`: Specifies the store id. Required if the path has `{store_id}`
+* `--data`, `-d`: JSON request body. Use `@file` to read it from a file, or `@-` to read it from standard input. Without this flag, the body is read from standard input when it is piped and the method is not `GET`. A script that keeps its standard input open must give the method, as in `fga api get stores` (optional)
+* `--query`, `-q`: Query parameter (optional) (can be multiple)
+* `--stream`: For streaming endpoints. Prints each result as it arrives, as one JSON object per line (optional)
+
+###### Example
+- `fga api stores --query page_size=10`
+- `fga api "stores/{store_id}/batch-check" --store-id=01H0H015178Y2V4CX10C2KGHF4 --data @checks.json`
+- `echo '{"name":"FGA Demo Store"}' | fga api stores`
+- `fga api delete "stores/{store_id}" --store-id=01H0H015178Y2V4CX10C2KGHF4`
+- `fga api "stores/{store_id}/streamed-list-objects" --store-id=01H0H015178Y2V4CX10C2KGHF4 --stream --data '{"type":"document","relation":"can_view","user":"user:anne"}'`
+
+###### Response
+The body of the API response. With `--stream`:
+```json
+{"object":"document:roadmap"}
+{"object":"document:budget"}
+```
+
+If the API returns an error, the command prints the status and the body of the response to standard error, and exits with a non-zero code. If a stream fails, the results that came before the error are still printed.
 
 ## Contributing
 
