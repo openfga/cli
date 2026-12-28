@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -247,12 +248,13 @@ func (w lineWriter) Write(line []byte) (int, error) {
 func TestStreamPrintsEachResultAsItArrives(t *testing.T) {
 	t.Parallel()
 
-	release := make(chan struct{})
+	wait := make(chan struct{})
+	release := sync.OnceFunc(func() { close(wait) })
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "{\"result\":1}\n")
 		_ = http.NewResponseController(w).Flush()
 
-		<-release
+		<-wait
 
 		_, _ = io.WriteString(w, "{\"result\":2}\n")
 	}))
@@ -273,12 +275,12 @@ func TestStreamPrintsEachResultAsItArrives(t *testing.T) {
 		case line := <-lines:
 			assert.Equal(t, want, line)
 		case <-time.After(10 * time.Second):
-			close(release)
+			release()
 			t.Fatal("the result did not arrive")
 		}
 
 		if want == "1\n" {
-			close(release)
+			release()
 		}
 	}
 
