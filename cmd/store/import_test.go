@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,6 +21,8 @@ const (
 	testModelID = "model-1"
 	testStoreID = "store-1"
 )
+
+var errMockGetStore = errors.New("get store failed")
 
 func TestImportStore(t *testing.T) {
 	t.Parallel()
@@ -448,6 +451,67 @@ func TestImportStoreRejectsExpressionCondition(t *testing.T) {
 
 	_, err := importStore(t.Context(), &fga.ClientConfig{}, nil, &storeData, "", "", 10, 1, "")
 	require.ErrorIs(t, err, errExpressionConditionNotSupported)
+}
+
+func TestUpdateStoreReturnsStoreMetadata(t *testing.T) {
+	t.Parallel()
+
+	sampleTime := time.Now()
+
+	mockCtrl := gomock.NewController(t)
+	defer mockCtrl.Finish()
+
+	mockFgaClient := mockclient.NewMockSdkClient(mockCtrl)
+
+	setupGetStoreMock(mockCtrl, mockFgaClient, testStoreID, sampleTime)
+	setupWriteModelMock(mockCtrl, mockFgaClient, testModelID)
+	mockFgaClient.EXPECT().WriteAssertions(gomock.Any()).Times(0)
+
+	storeData := storetest.StoreData{
+		Model: `type user
+			type document
+				relations
+					define reader: [user]`,
+	}
+
+	response, err := importStore(
+		t.Context(), &fga.ClientConfig{}, mockFgaClient, &storeData, "", testStoreID, 10, 1, "",
+	)
+	require.NoError(t, err)
+	require.Equal(t, testStoreID, response.Store.Id)
+	require.Equal(t, "test-store", response.Store.Name)
+	require.Equal(t, sampleTime, response.Store.CreatedAt)
+	require.Equal(t, sampleTime, response.Store.UpdatedAt)
+}
+
+func TestUpdateStoreToleratesGetStoreError(t *testing.T) {
+	t.Parallel()
+
+	mockCtrl := gomock.NewController(t)
+	defer mockCtrl.Finish()
+
+	mockFgaClient := mockclient.NewMockSdkClient(mockCtrl)
+
+	mockGetStore := mockclient.NewMockSdkClientGetStoreRequestInterface(mockCtrl)
+	mockFgaClient.EXPECT().GetStore(gomock.Any()).Return(mockGetStore)
+	mockGetStore.EXPECT().Execute().Return(nil, errMockGetStore)
+
+	setupWriteModelMock(mockCtrl, mockFgaClient, testModelID)
+	mockFgaClient.EXPECT().WriteAssertions(gomock.Any()).Times(0)
+
+	storeData := storetest.StoreData{
+		Model: `type user
+			type document
+				relations
+					define reader: [user]`,
+	}
+
+	response, err := importStore(
+		t.Context(), &fga.ClientConfig{}, mockFgaClient, &storeData, "", testStoreID, 10, 1, "",
+	)
+	require.NoError(t, err)
+	require.Equal(t, testStoreID, response.Store.Id)
+	require.Empty(t, response.Store.Name)
 }
 
 func setupGetStoreMock(

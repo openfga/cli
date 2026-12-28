@@ -99,7 +99,7 @@ func updateStore(
 		},
 	}
 
-	if err != nil && store != nil {
+	if err == nil && store != nil {
 		response.Store.CreatedAt = store.GetCreatedAt()
 		response.Store.Name = store.GetName()
 		response.Store.UpdatedAt = store.GetUpdatedAt()
