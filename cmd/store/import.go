@@ -208,7 +208,7 @@ func importTuples(
 		response, err := tuple.ImportTuplesWithoutRampUp(
 			ctx, fgaClient, maxTuplesPerWrite, maxParallelRequests, writeRequest, options)
 		if err != nil {
-			return fmt.Errorf("failed to import tuples: %w", err)
+			return fmt.Errorf("failed to import tuples: %w", errors.Join(append(failures, err)...))
 		}
 
 		// Tuples rejected by the server are not returned as an error

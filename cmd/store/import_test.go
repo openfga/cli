@@ -454,6 +454,25 @@ func TestImportStoreRejectsExpressionCondition(t *testing.T) {
 func TestImportStoreReturnsFailedTuples(t *testing.T) {
 	t.Parallel()
 
+	testCases := map[string]struct {
+		secondWriteErr error
+		expected       string
+	}{
+		"other tuples are imported": {expected: "failed to import 1 of 2 tuples"},
+		"later request fails":       {secondWriteErr: errors.New("unavailable"), expected: "unavailable"}, //nolint:err113
+	}
+
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			testImportStoreReturnsFailedTuples(t, test.secondWriteErr, test.expected)
+		})
+	}
+}
+
+func testImportStoreReturnsFailedTuples(t *testing.T, secondWriteErr error, expected string) {
+	t.Helper()
+
 	mockCtrl := gomock.NewController(t)
 	mockFgaClient := mockclient.NewMockSdkClient(mockCtrl)
 
@@ -475,7 +494,7 @@ func TestImportStoreReturnsFailedTuples(t *testing.T) {
 		}, nil),
 		mockWrite.EXPECT().Execute().Return(&client.ClientWriteResponse{
 			Writes: []client.ClientWriteRequestWriteResponse{{TupleKey: *valid, Status: client.SUCCESS}},
-		}, nil),
+		}, secondWriteErr),
 	)
 
 	storeData := storetest.StoreData{
@@ -489,7 +508,7 @@ func TestImportStoreReturnsFailedTuples(t *testing.T) {
 
 	_, err := importStore(t.Context(), &fga.ClientConfig{}, mockFgaClient, &storeData, "", "", 1, 1, "")
 	require.ErrorContains(t, err, testStoreID)
-	require.ErrorContains(t, err, "failed to import 1 of 2 tuples")
+	require.ErrorContains(t, err, expected)
 	require.ErrorContains(t, err, "user:bob editor document:doc1: relation not found")
 }
 
