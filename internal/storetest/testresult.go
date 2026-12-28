@@ -256,7 +256,7 @@ func buildTestResultOutput(result TestResult, totalCheckCount int, failedCheckCo
 			totalListObjectsCount-failedListObjectsCount, totalListObjectsCount)
 	}
 
-	if totalListObjectsCount > 0 && totalListUsersCount > 0 {
+	if totalCheckCount+totalListObjectsCount > 0 && totalListUsersCount > 0 {
 		output += " | "
 	}
 

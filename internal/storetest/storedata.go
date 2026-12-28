@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/openfga/cli/internal/clierrors"
 	"github.com/openfga/cli/internal/safefile"
@@ -38,6 +39,8 @@ var (
 	ErrUserRequired             = errors.New("must specify 'user' or 'users'")
 	ErrObjectAndObjectsConflict = errors.New("cannot contain both 'object' and 'objects'")
 	ErrObjectRequired           = errors.New("must specify 'object' or 'objects'")
+	ErrListUsersObjectInvalid   = errors.New("'object' must be of the format '<type>:<id>'")
+	ErrUserFilterRequired       = errors.New("must specify 'user_filter'")
 
 	errFailedProcessingTupleFiles = errors.New("failed to process one or more tuple files")
 )
@@ -252,6 +255,18 @@ func (storeData *StoreData) Validate() error {
 				errs = errors.Join(errs, err)
 			} else if check.Object == "" && len(check.Objects) == 0 {
 				err := fmt.Errorf("test %s check %d: %w", test.Name, index, ErrObjectRequired)
+				errs = errors.Join(errs, err)
+			}
+		}
+
+		for index, listUsers := range test.ListUsers {
+			if !strings.Contains(listUsers.Object, ":") {
+				err := fmt.Errorf("test %s list_users %d: %w", test.Name, index, ErrListUsersObjectInvalid)
+				errs = errors.Join(errs, err)
+			}
+
+			if len(listUsers.UserFilter) == 0 {
+				err := fmt.Errorf("test %s list_users %d: %w", test.Name, index, ErrUserFilterRequired)
 				errs = errors.Join(errs, err)
 			}
 		}
