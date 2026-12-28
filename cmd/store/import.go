@@ -153,7 +153,7 @@ func importStore(
 			ctx, fgaClient, storeData.Tuples, maxTuplesPerWrite, maxParallelRequests,
 		)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("store %s: %w", response.Store.Id, err)
 		}
 	}
 
@@ -190,6 +190,8 @@ func importTuples(
 ) error {
 	bar := createProgressBar(len(tuples))
 
+	var failures []error
+
 	for index := 0; index < len(tuples); index += maxTuplesPerWrite {
 		end := min(index+maxTuplesPerWrite, len(tuples))
 
@@ -203,9 +205,16 @@ func importTuples(
 			},
 		}
 
-		if _, err := tuple.ImportTuplesWithoutRampUp(
-			ctx, fgaClient, maxTuplesPerWrite, maxParallelRequests, writeRequest, options); err != nil {
+		response, err := tuple.ImportTuplesWithoutRampUp(
+			ctx, fgaClient, maxTuplesPerWrite, maxParallelRequests, writeRequest, options)
+		if err != nil {
 			return fmt.Errorf("failed to import tuples: %w", err)
+		}
+
+		// Tuples rejected by the server are not returned as an error
+		for _, failed := range response.Failed {
+			failures = append(failures, fmt.Errorf("%s %s %s: %s", //nolint:err113
+				failed.TupleKey.User, failed.TupleKey.Relation, failed.TupleKey.Object, failed.Reason))
 		}
 
 		if err := bar.Add(end - index); err != nil {
@@ -217,6 +226,10 @@ func importTuples(
 
 	if err := bar.Finish(); err != nil {
 		return fmt.Errorf("failed to finish progress bar: %w", err)
+	}
+
+	if len(failures) > 0 {
+		return fmt.Errorf("failed to import %d of %d tuples:\n%w", len(failures), len(tuples), errors.Join(failures...))
 	}
 
 	return nil
