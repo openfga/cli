@@ -34,3 +34,22 @@ tests:
     command: fga model test --tests tests/fixtures/many-types.fga.yaml --max-types-per-authorization-model 10
     exit-code: 0
     stderr: # Test Summary #
+  007 - it writes a JUnit report of the test results:
+    command: bash -c 'report=$(mktemp); fga model test --tests tests/fixtures/basic-store.fga.yaml --junit-report "$report"; status=$?; cat "$report"; rm -f "$report"; exit $status'
+    exit-code: 0
+    stdout:
+      contains:
+        - '<testsuite name="tests/fixtures/basic-store.fga.yaml" tests="1" failures="0" errors="0"'
+        - '<testcase name="test-1" classname="tests/fixtures/basic-store.fga.yaml"'
+  008 - it writes a JUnit report of the test results when tests fail:
+    command: bash -c 'report=$(mktemp); fga model test --tests tests/fixtures/failing-tests.fga.yaml --junit-report "$report"; status=$?; cat "$report"; rm -f "$report"; exit $status'
+    exit-code: 1
+    stdout:
+      contains:
+        - '<testsuite name="tests/fixtures/failing-tests.fga.yaml" tests="2" failures="1" errors="0"'
+        - '<testcase name="owner-test" classname="tests/fixtures/failing-tests.fga.yaml"'
+        - '<failure message="Checks (0/1 passing)">ⅹ Check(user=user:beth,relation=owner,object=group:foo): expected=true, got=false</failure>'
+  009 - it refuses to write the JUnit report over a test file:
+    command: bash -c 'dir=$(mktemp -d); cp tests/fixtures/basic-store.fga.yaml "$dir/store.fga.yaml"; fga model test --tests "$dir/store.fga.yaml" --junit-report "$dir/store.fga.yaml"; status=$?; cmp -s tests/fixtures/basic-store.fga.yaml "$dir/store.fga.yaml" || status=2; rm -rf "$dir"; exit $status'
+    exit-code: 1
+    stderr: '--junit-report must not point to a test file'

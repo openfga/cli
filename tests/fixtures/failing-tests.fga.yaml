@@ -1,0 +1,16 @@
+name: Failing Tests
+model_file: basic-model.fga
+tuple_file: basic-tuples.json
+tests:
+  - name: owner-test
+    check:
+      - user: user:anne
+        object: group:foo
+        assertions:
+          owner: true
+  - name: non-owner-test
+    check:
+      - user: user:beth
+        object: group:foo
+        assertions:
+          owner: true
