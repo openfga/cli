@@ -135,6 +135,9 @@ var exportCmd = &cobra.Command{
 	Short:   "Export store data",
 	Long:    `Export a store to YAML`,
 	Example: "fga store export",
+	// With --output-file only an empty object reaches output.Display, and without it the YAML is
+	// printed directly, so a --jq filter has nothing useful to work on.
+	Annotations: map[string]string{output.JQUnsupportedAnnotation: "true"},
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		clientConfig := cmdutils.GetClientConfig(cmd)
 
