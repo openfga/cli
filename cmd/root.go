@@ -25,6 +25,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
+	"github.com/openfga/cli/cmd/api"
 	"github.com/openfga/cli/cmd/mapping"
 	"github.com/openfga/cli/cmd/model"
 	"github.com/openfga/cli/cmd/query"
@@ -87,6 +88,7 @@ func init() {
 	rootCmd.AddCommand(model.ModelCmd)
 	rootCmd.AddCommand(tuple.TupleCmd)
 	rootCmd.AddCommand(query.QueryCmd)
+	rootCmd.AddCommand(api.APICmd)
 }
 
 // initConfig reads in config file and ENV variables if set.
