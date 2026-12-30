@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	openfga "github.com/openfga/go-sdk"
+	"github.com/openfga/go-sdk/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -197,6 +199,38 @@ func TestStoreDataValidate(t *testing.T) {
 		User: "user:1", Assertions: map[string]bool{"read": true},
 	}}}}}
 	require.Error(t, invalidNone.Validate())
+
+	userFilter := []openfga.UserTypeFilter{{Type: "user"}}
+
+	validListUsers := StoreData{Tests: []ModelTest{{Name: "t1", ListUsers: []ModelTestListUsers{{
+		Object: "doc:1", UserFilter: userFilter,
+	}}}}}
+	require.NoError(t, validListUsers.Validate())
+
+	invalidListUsersObject := StoreData{Tests: []ModelTest{{Name: "t1", ListUsers: []ModelTestListUsers{{
+		Object: "doc1", UserFilter: userFilter,
+	}}}}}
+	require.ErrorContains(t, invalidListUsersObject.Validate(), ErrListUsersObjectInvalid.Error())
+
+	missingUserFilter := StoreData{Tests: []ModelTest{{Name: "t1", ListUsers: []ModelTestListUsers{{
+		Object: "doc:1",
+	}}}}}
+	require.ErrorContains(t, missingUserFilter.Validate(), ErrUserFilterRequired.Error())
+}
+
+func TestFriendlyFailuresDisplaySeparatesChecksAndListUsers(t *testing.T) {
+	t.Parallel()
+
+	result := TestResult{
+		Name:         "t1",
+		CheckResults: []ModelTestCheckSingleResult{{Expected: true, Got: openfga.PtrBool(false)}},
+		ListUsersResults: []ModelTestListUsersSingleResult{{
+			Request:  client.ClientListUsersRequest{UserFilters: []openfga.UserTypeFilter{{Type: "user"}}},
+			Expected: ModelTestListUsersAssertion{Users: []string{"user:1"}},
+		}},
+	}
+
+	assert.Contains(t, result.FriendlyFailuresDisplay(), "Checks (0/1 passing) | ListUsers (0/1 passing)")
 }
 
 func TestModelTestCheckStructTagsOmitEmpty(t *testing.T) {
