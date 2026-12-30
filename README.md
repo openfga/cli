@@ -182,7 +182,7 @@ When no `--config` flag is passed, the CLI looks for a `.fga.yaml` (or `.fga.yml
 2. The `fga` subdirectory of that config directory (for example `~/.config/fga`)
 3. The current user's home directory
 
-The first file found is used; the remaining locations are not read and are not merged in. The CLI prints `Using config file: <path>` to stderr. Flags and `FGA_*` environment variables take precedence over the file.
+The first file found is used; the remaining locations are not read and are not merged in. The CLI prints `Using config file: <path>` to stderr. If that file can't be read, for example because it isn't valid YAML, the CLI prints `Warning: ignoring config file <path>: <error>` to stderr and continues without it. The next location is not tried. The same warning is printed when the file passed with `--config` doesn't exist. Flags and `FGA_*` environment variables take precedence over the file.
 
 To use a config file kept alongside a project, name it explicitly:
 
