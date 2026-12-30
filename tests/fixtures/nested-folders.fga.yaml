@@ -1,0 +1,114 @@
+name: Nested Folders
+# user:anne can view folder:1 through a chain of 30 parent folders, which is deeper than the
+# default resolve node limit of 25.
+model: |
+  model
+    schema 1.1
+
+  type user
+
+  type folder
+    relations
+      define parent: [folder]
+      define viewer: [user] or viewer from parent
+tuples:
+  - user: user:anne
+    relation: viewer
+    object: folder:31
+  - user: folder:2
+    relation: parent
+    object: folder:1
+  - user: folder:3
+    relation: parent
+    object: folder:2
+  - user: folder:4
+    relation: parent
+    object: folder:3
+  - user: folder:5
+    relation: parent
+    object: folder:4
+  - user: folder:6
+    relation: parent
+    object: folder:5
+  - user: folder:7
+    relation: parent
+    object: folder:6
+  - user: folder:8
+    relation: parent
+    object: folder:7
+  - user: folder:9
+    relation: parent
+    object: folder:8
+  - user: folder:10
+    relation: parent
+    object: folder:9
+  - user: folder:11
+    relation: parent
+    object: folder:10
+  - user: folder:12
+    relation: parent
+    object: folder:11
+  - user: folder:13
+    relation: parent
+    object: folder:12
+  - user: folder:14
+    relation: parent
+    object: folder:13
+  - user: folder:15
+    relation: parent
+    object: folder:14
+  - user: folder:16
+    relation: parent
+    object: folder:15
+  - user: folder:17
+    relation: parent
+    object: folder:16
+  - user: folder:18
+    relation: parent
+    object: folder:17
+  - user: folder:19
+    relation: parent
+    object: folder:18
+  - user: folder:20
+    relation: parent
+    object: folder:19
+  - user: folder:21
+    relation: parent
+    object: folder:20
+  - user: folder:22
+    relation: parent
+    object: folder:21
+  - user: folder:23
+    relation: parent
+    object: folder:22
+  - user: folder:24
+    relation: parent
+    object: folder:23
+  - user: folder:25
+    relation: parent
+    object: folder:24
+  - user: folder:26
+    relation: parent
+    object: folder:25
+  - user: folder:27
+    relation: parent
+    object: folder:26
+  - user: folder:28
+    relation: parent
+    object: folder:27
+  - user: folder:29
+    relation: parent
+    object: folder:28
+  - user: folder:30
+    relation: parent
+    object: folder:29
+  - user: folder:31
+    relation: parent
+    object: folder:30
+tests:
+  - name: nested-folders
+    check:
+      - user: user:anne
+        object: folder:1
+        assertions:
+          viewer: true
