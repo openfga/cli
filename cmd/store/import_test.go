@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -448,6 +449,67 @@ func TestImportStoreRejectsExpressionCondition(t *testing.T) {
 
 	_, err := importStore(t.Context(), &fga.ClientConfig{}, nil, &storeData, "", "", 10, 1, "")
 	require.ErrorIs(t, err, errExpressionConditionNotSupported)
+}
+
+func TestImportStoreReturnsFailedTuples(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]struct {
+		secondWriteErr error
+		expected       string
+	}{
+		"other tuples are imported": {expected: "failed to import 1 of 2 tuples"},
+		"later request fails":       {secondWriteErr: errors.New("unavailable"), expected: "unavailable"}, //nolint:err113
+	}
+
+	for name, test := range testCases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			testImportStoreReturnsFailedTuples(t, test.secondWriteErr, test.expected)
+		})
+	}
+}
+
+func testImportStoreReturnsFailedTuples(t *testing.T, secondWriteErr error, expected string) {
+	t.Helper()
+
+	mockCtrl := gomock.NewController(t)
+	mockFgaClient := mockclient.NewMockSdkClient(mockCtrl)
+
+	setupCreateStoreMock(mockCtrl, mockFgaClient, testStoreID)
+	setupWriteModelMock(mockCtrl, mockFgaClient, testModelID)
+
+	valid := openfga.NewTupleKey("user:anne", "reader", "document:doc1")
+	rejected := openfga.NewTupleKey("user:bob", "editor", "document:doc1")
+
+	mockWrite := mockclient.NewMockSdkClientWriteRequestInterface(mockCtrl)
+	mockFgaClient.EXPECT().Write(gomock.Any()).Return(mockWrite).Times(2)
+	mockWrite.EXPECT().Body(gomock.Any()).Return(mockWrite).Times(2)
+	mockWrite.EXPECT().Options(gomock.Any()).Return(mockWrite).Times(2)
+	gomock.InOrder(
+		mockWrite.EXPECT().Execute().Return(&client.ClientWriteResponse{
+			Writes: []client.ClientWriteRequestWriteResponse{{
+				TupleKey: *rejected, Status: client.FAILURE, Error: errors.New("relation not found"), //nolint:err113
+			}},
+		}, nil),
+		mockWrite.EXPECT().Execute().Return(&client.ClientWriteResponse{
+			Writes: []client.ClientWriteRequestWriteResponse{{TupleKey: *valid, Status: client.SUCCESS}},
+		}, secondWriteErr),
+	)
+
+	storeData := storetest.StoreData{
+		Name: "test-store",
+		Model: `type user
+			type document
+				relations
+					define reader: [user]`,
+		Tuples: []openfga.TupleKey{*rejected, *valid},
+	}
+
+	_, err := importStore(t.Context(), &fga.ClientConfig{}, mockFgaClient, &storeData, "", "", 1, 1, "")
+	require.ErrorContains(t, err, testStoreID)
+	require.ErrorContains(t, err, expected)
+	require.ErrorContains(t, err, "user:bob editor document:doc1: relation not found")
 }
 
 func setupGetStoreMock(
